@@ -80,7 +80,7 @@ describe('résumés and contract templates', () => {
   it('stores, lists and downloads a résumé', async () => {
     const r = await upload(member, '/api/employees/E2/files?name=' + encodeURIComponent('Li Si CV.pdf'), new TextEncoder().encode('%PDF-1.4 test'));
     expect(r.status).toBe(201);
-    const { file } = await r.json();
+    const { file } = (await r.json()) as { file: { id: string; url: string } };
     expect(file.url).toBe(`/api/employees/E2/files/${file.id}`);
     const list = (await h.call(member, '/api/employees/E2/files')).body.files;
     expect(list.map((f: { name: string }) => f.name)).toEqual(['Li Si CV.pdf']);
@@ -103,7 +103,7 @@ describe('résumés and contract templates', () => {
     expect((await upload(member, '/api/contract-templates?name=contract.pdf', 'x')).status).toBe(422);
     const r = await upload(member, '/api/contract-templates?name=contract-local.docx', 'PK fake');
     expect(r.status).toBe(201);
-    const { template } = await r.json();
+    const { template } = (await r.json()) as { template: { id: string } };
     expect((await h.call(member, '/api/contract-templates')).body.templates).toHaveLength(1);
     expect((await (await fetch(h.base + `/api/contract-templates/${template.id}`, { headers: { 'x-auth-token': member } })).text())).toBe('PK fake');
     expect((await h.call(member, `/api/contract-templates/${template.id}`, { method: 'DELETE' })).status).toBe(200);
