@@ -1,5 +1,5 @@
 // Ported from HR2 types/contract.ts and the pure parts of utils/contractGenerator.ts.
-// The .docx rendering itself (docxtemplater + pizzip) runs in the browser, see packages/web/src/hr/contractDocx.ts.
+// The .docx rendering itself (docxtemplater + pizzip) runs in the browser, see packages/web/src/hr/utils/contractDocx.ts.
 
 export interface ContractEmployee {
   fullName: string;

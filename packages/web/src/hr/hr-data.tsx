@@ -52,13 +52,14 @@ interface HrValue {
   saveCalendar: (holidays: Holiday[], workingDays: WorkingDay[]) => Promise<void>
 }
 
-const HrContext = createContext<HrValue | null>(null)
+/** The provider also carries `ensure`, which starts the lazy load; pages only see HrValue. */
+const HrContext = createContext<(HrValue & { ensure: () => void }) | null>(null)
 
 /** HR data for the pages ported from HR2. Loads on first use, then stays for the session. */
 export function useHr(): HrValue {
   const value = useContext(HrContext)
   if (!value) throw new Error('useHr must be used inside HrProvider.')
-  const { ensure } = value as HrValue & { ensure: () => void }
+  const { ensure } = value
   useEffect(() => ensure(), [ensure])
   return value
 }

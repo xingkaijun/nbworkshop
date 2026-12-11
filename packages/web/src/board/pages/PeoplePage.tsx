@@ -1,5 +1,6 @@
 import { AlertTriangle, BriefcaseBusiness, Cloud, Search, UserCheck, UserRound, UserX } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { PageMeta } from '../../components/PageMeta'
 import { useApp } from '../state/AppContext'
 import type { AssignmentConflict } from '../types'
 
@@ -44,6 +45,7 @@ export const PeoplePage = ({ conflicts }: PeoplePageProps) => {
           <h1>People <em>roster</em></h1>
           <p>The roster is the employee list. To add or change people, use the Directory.</p>
         </div>
+        <PageMeta />
       </header>
 
       <div className="people-stat-strip">

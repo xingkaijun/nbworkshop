@@ -55,11 +55,12 @@ export function csp(config: Config): string {
   ].join('; ');
 }
 
-async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
-  if (c.req.header('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new HttpProblem(415, 'json_required');
-  if (Number(c.req.header('content-length')) > max) throw new HttpProblem(413, 'body_too_large');
+/** Reads the request body of type `type`, refusing more than `max` bytes (by header and while streaming). */
+async function readBody(c: Context, type: string, max: number, errors: { type: string; tooLarge: string; empty: string }): Promise<Buffer> {
+  if (c.req.header('content-type')?.split(';')[0].trim().toLowerCase() !== type) throw new HttpProblem(415, errors.type);
+  if (Number(c.req.header('content-length')) > max) throw new HttpProblem(413, errors.tooLarge);
   const body = c.req.raw.body;
-  if (!body) throw new HttpProblem(400, 'invalid_json');
+  if (!body) throw new HttpProblem(400, errors.empty);
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -69,12 +70,17 @@ async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
     size += value.length;
     if (size > max) {
       await reader.cancel();
-      throw new HttpProblem(413, 'body_too_large');
+      throw new HttpProblem(413, errors.tooLarge);
     }
     chunks.push(value);
   }
+  return Buffer.concat(chunks, size);
+}
+
+async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
+  const bytes = await readBody(c, 'application/json', max, { type: 'json_required', tooLarge: 'body_too_large', empty: 'invalid_json' });
   try {
-    return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+    return JSON.parse(bytes.toString('utf8'));
   } catch {
     throw new HttpProblem(400, 'invalid_json');
   }
@@ -82,24 +88,7 @@ async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
 
 /** Reads a raw file upload (application/octet-stream) of at most `max` bytes. */
 async function readBytes(c: Context, max: number): Promise<Uint8Array> {
-  if (c.req.header('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/octet-stream') throw new HttpProblem(415, 'binary_required');
-  if (Number(c.req.header('content-length')) > max) throw new HttpProblem(413, 'file_too_large');
-  const body = c.req.raw.body;
-  if (!body) throw new HttpProblem(400, 'empty_file');
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) {
-      await reader.cancel();
-      throw new HttpProblem(413, 'file_too_large');
-    }
-    chunks.push(value);
-  }
-  return new Uint8Array(Buffer.concat(chunks, size));
+  return new Uint8Array(await readBody(c, 'application/octet-stream', max, { type: 'binary_required', tooLarge: 'file_too_large', empty: 'empty_file' }));
 }
 
 const download = (name: string, type: string, data: Uint8Array) =>

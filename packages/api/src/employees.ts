@@ -213,33 +213,24 @@ export function replaceRecords(db: Db, who: Principal, employeeId: string, kind:
   });
 }
 
-/** Member-visible records of every employee, keyed by employee id. Never reads the admin table. */
-export function readAllMemberRecords(db: Db): Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>> {
+type RecordsById = Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>>;
+
+/** Records of the given kinds for every employee, keyed by employee id (each kind present, possibly empty). */
+function readAllOf(db: Db, kinds: readonly RecordKind[], table: 'employee_records' | 'employee_admin_records'): RecordsById {
   const out: Record<string, Record<string, unknown[]>> = {};
-  for (const id of (db.prepare('SELECT id FROM employees').all() as Array<{ id: string }>).map((r) => r.id)) {
-    out[id] = Object.fromEntries(MEMBER_KINDS.map((k) => [k, []]));
+  for (const { id } of db.prepare('SELECT id FROM employees').all() as Array<{ id: string }>) {
+    out[id] = Object.fromEntries(kinds.map((k) => [k, []]));
   }
-  const rows = db.prepare('SELECT employee_id, kind, data FROM employee_records ORDER BY date_from, id').all() as Array<{ employee_id: string; kind: string; data: string }>;
-  for (const r of rows) {
-    if (!(MEMBER_KINDS as readonly string[]).includes(r.kind) || !out[r.employee_id]) continue;
-    out[r.employee_id][r.kind].push(JSON.parse(r.data));
-  }
-  return out as Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>>;
+  const rows = db.prepare(`SELECT employee_id, kind, data FROM ${table} ORDER BY date_from, id`).all() as Array<{ employee_id: string; kind: string; data: string }>;
+  for (const r of rows) out[r.employee_id]?.[r.kind]?.push(JSON.parse(r.data));
+  return out as RecordsById;
 }
 
+/** Member-visible records of every employee, keyed by employee id. Never reads the admin table. */
+export const readAllMemberRecords = (db: Db): RecordsById => readAllOf(db, MEMBER_KINDS, 'employee_records');
+
 /** Salary and evaluations of every employee. Callers must check the admin role first. */
-export function readAllAdminRecords(db: Db): Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>> {
-  const out: Record<string, Record<string, unknown[]>> = {};
-  for (const id of (db.prepare('SELECT id FROM employees').all() as Array<{ id: string }>).map((r) => r.id)) {
-    out[id] = Object.fromEntries(ADMIN_KINDS.map((k) => [k, []]));
-  }
-  const rows = db.prepare('SELECT employee_id, kind, data FROM employee_admin_records ORDER BY date_from, id').all() as Array<{ employee_id: string; kind: string; data: string }>;
-  for (const r of rows) {
-    if (!(ADMIN_KINDS as readonly string[]).includes(r.kind) || !out[r.employee_id]) continue;
-    out[r.employee_id][r.kind].push(JSON.parse(r.data));
-  }
-  return out as Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>>;
-}
+export const readAllAdminRecords = (db: Db): RecordsById => readAllOf(db, ADMIN_KINDS, 'employee_admin_records');
 
 /** Deletes an employee with all records and files. Refused while the board still assigns the person. */
 export function deleteEmployee(db: Db, who: Principal, id: string, version: unknown): void {

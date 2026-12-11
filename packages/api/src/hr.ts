@@ -8,12 +8,12 @@ import {
   parseCalendar,
   type FileKind,
   type HrCalendar,
-  type MonthlyPayroll,
+  type PayrollRow,
   type StoredFile,
 } from '@nbw/shared';
 import { audit, type Principal } from './audit';
 import { tx, type Db } from './db';
-import { getEmployee, listEmployees, readRecords } from './employees';
+import { getEmployee, listEmployees, readAllAdminRecords, readAllMemberRecords } from './employees';
 import { HttpProblem } from './errors';
 
 // ---------------------------------------------------------------- holiday calendar
@@ -60,24 +60,18 @@ export function writeCalendar(db: Db, who: Principal, revision: unknown, raw: un
 
 // ---------------------------------------------------------------- payroll (admin only; callers check the role)
 
-export interface PayrollRow {
-  employeeId: string;
-  fullName: string;
-  projectId: string;
-  joiningDate: string;
-  status: string;
-  payroll: MonthlyPayroll;
-}
-
 /** HR2's monthly payroll, computed on the server so salary records never leave it except to admins. */
 export function computePayroll(db: Db, month: string): PayrollRow[] {
   const { holidays, workingDays } = readCalendar(db);
-  return listEmployees(db)
-    .filter((e) => employeeOverlapsMonth(e, month))
-    .map((e) => {
-      const subject = { ...e, leaves: readRecords(db, e.id, 'leave'), salaryHistory: readRecords(db, e.id, 'salary') };
-      return { employeeId: e.id, fullName: e.fullName, projectId: e.projectId, joiningDate: e.joiningDate, status: e.status, payroll: calculateMonthlyPayroll(subject, month, holidays, workingDays) };
-    });
+  const employees = listEmployees(db).filter((e) => employeeOverlapsMonth(e, month));
+  if (employees.length === 0) return [];
+  // Two queries for the whole sheet instead of two per employee.
+  const member = readAllMemberRecords(db);
+  const admin = readAllAdminRecords(db);
+  return employees.map((e) => {
+    const subject = { ...e, leaves: member[e.id]?.leave ?? [], salaryHistory: admin[e.id]?.salary ?? [] };
+    return { employeeId: e.id, fullName: e.fullName, projectId: e.projectId, joiningDate: e.joiningDate, status: e.status, payroll: calculateMonthlyPayroll(subject, month, holidays, workingDays) };
+  });
 }
 
 // ---------------------------------------------------------------- stored files (résumés, contract templates)

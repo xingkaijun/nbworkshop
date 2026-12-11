@@ -68,9 +68,21 @@ html, body, #root { min-height: 100%; }
 .nbw .nbw-center { min-height: 60vh; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; color: var(--pr-ink-2); }
 .nbw .nbw-center h1 { margin: 0; font: 600 24px var(--pr-serif); color: var(--pr-ink); }
 
-/* ------------------------------------------------------------ pages that are not the board */
-.nbw .page-heading h1 { font: 600 34px/1.1 var(--pr-serif); letter-spacing: 0; color: var(--pr-ink); }
+/* ------------------------------------------------------------ page hero, the same as HR2's (.hr-hero in hr/styles/hr2-theme.css) */
+.nbw .page-heading { padding: 28px 0 22px; margin-bottom: 22px; }
+.nbw .board-eyebrow { font: 400 11px/1.2 var(--pr-mono); letter-spacing: .16em; }
+.nbw .page-heading h1 { margin: 12px 0 0; font: 400 clamp(30px, 3.6vw, 48px)/1.02 var(--pr-serif); letter-spacing: -0.025em; color: var(--pr-ink); }
 .nbw .page-heading h1 em { color: var(--pr-accent); font-style: italic; }
+.nbw .page-heading p { max-width: 620px; }
+.nbw .page-heading-meta { display: flex; gap: 22px; flex: none; }
+.nbw .page-heading-meta > div { display: flex; flex-direction: column; gap: 4px; text-align: right; }
+.nbw .page-heading-meta span { font: 10px var(--pr-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--pr-muted); }
+.nbw .page-heading-meta strong { font: 500 20px var(--pr-serif); color: var(--pr-ink); }
+/* Pages that are read like documents use HR2's column width; the board pages keep the wide timeline. */
+.nbw .ships-page, .nbw .activity-page, .nbw .particulars-page { max-width: 1360px; }
+/* KPI labels: mono capitals, as on HR2's KPI cards (.hr-kpi-label). */
+.nbw .heading-metrics span, .nbw .people-stat-strip span { text-transform: uppercase; }
+@media (max-width: 900px) { .nbw .page-heading-meta { display: none; } }
 .nbw .ships-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .nbw .ships-project { margin: 0 0 18px; background: var(--paper); border: 1px solid var(--pr-line); border-radius: 14px; box-shadow: var(--pr-sh-1); overflow: hidden; }
 .nbw .ships-project-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--pr-line); border-left: 4px solid var(--project-color, var(--pr-accent)); }

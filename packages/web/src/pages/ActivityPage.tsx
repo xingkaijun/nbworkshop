@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type AuditRow } from '../api'
+import { PageMeta } from '../components/PageMeta'
 
 const PAGE = 100
 
@@ -69,6 +70,7 @@ export default function ActivityPage() {
           <h1>Recent <em>activity</em></h1>
           <p>Every change to employees, ships and assignments, with the person who made it.</p>
         </div>
+        <PageMeta />
       </header>
       <section className="people-toolbar">
         <label className="compact-field">

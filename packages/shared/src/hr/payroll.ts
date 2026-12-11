@@ -93,3 +93,13 @@ export function calculateMonthlyPayroll(employee: PayrollEmployee, month: string
 
 export const isValidMonth = (value: unknown): value is string =>
   typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= '0100-01';
+
+/** One line of the monthly payroll sheet, as served by GET /api/payroll (admin only). */
+export interface PayrollRow {
+  employeeId: string;
+  fullName: string;
+  projectId: string;
+  joiningDate: string;
+  status: string;
+  payroll: MonthlyPayroll;
+}

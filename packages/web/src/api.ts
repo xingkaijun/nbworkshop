@@ -1,5 +1,6 @@
-import type { AppRole, EmployeeRow, Holiday, MonthlyPayroll, ParticularsInput, RecordKind, RecordKinds, ScheduleData, ShipParticulars, StoredFile, WorkingDay } from '@nbw/shared'
+import type { AppRole, EmployeeRow, Holiday, ParticularsInput, PayrollRow, RecordKind, RecordKinds, ScheduleData, ShipParticulars, StoredFile, WorkingDay } from '@nbw/shared'
 import { validateSchedule } from '@nbw/shared'
+export type { PayrollRow }
 
 const MESSAGES: Record<string, string> = {
   version_conflict: 'Someone else changed this record while you were editing. Close it and open it again to see the latest version.',
@@ -113,15 +114,6 @@ const readTag = (response: Response): string => {
 }
 
 export type StoredFileWithUrl = StoredFile & { url?: string }
-
-export interface PayrollRow {
-  employeeId: string
-  fullName: string
-  projectId: string
-  joiningDate: string
-  status: string
-  payroll: MonthlyPayroll
-}
 
 export interface CalendarRevision {
   holidays: Holiday[]

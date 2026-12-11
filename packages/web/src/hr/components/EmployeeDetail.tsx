@@ -1,5 +1,5 @@
 // Ported from HR2 components/EmployeeDetail.tsx: the same side drawer (dossier rail + tabs), saving through the NB Workshop API.
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, type ComponentType } from 'react';
 import {
   type Employee,
   Role,
@@ -44,7 +44,7 @@ interface EmployeeDetailProps {
     remarks: e.remarks ?? [],
   });
   // Helper for rendering section headers
-  const SectionHeader = ({ title, icon: Icon, action }: { title: string, icon: any, action?: React.ReactNode }) => (
+  const SectionHeader = ({ title, icon: Icon, action }: { title: string, icon: ComponentType<{ className?: string }>, action?: React.ReactNode }) => (
     <div className="sectionHeading">
       <div className="sectionHeadingTitle">
         <Icon className="w-5 h-5" />
@@ -105,7 +105,8 @@ const OpenSubModal = ({ onClose, title, children }: DialogProps) => {
 const safeAvatar = (path?: string) => path?.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !Array.from(path).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ? path : undefined;
 export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, onClose, onUpdate, onDelete, onUploadResume, onDownloadResume, onScanFiles, onResign, onReactivate, leaveBalance, onDirtyChange, lastChanged }) => {
   const formId = React.useId();
-  const [activeTab, setActiveTab] = useState<'basic' | 'contract' | 'salary' | 'hr' | 'leave' | 'projects'>('basic');
+  type DetailTab = 'basic' | 'contract' | 'salary' | 'hr' | 'leave' | 'projects';
+  const [activeTab, setActiveTab] = useState<DetailTab>('basic');
   const [basicChanges, setBasicChanges] = useState<Partial<Employee> | null>(null);
   const isEditingBasic = basicChanges !== null;
   const formData = React.useMemo(() => normalize(employee), [employee]);
@@ -163,7 +164,7 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
     if (next.status === EmployeeStatus.ACTIVE) next.resignationDate = '';
     void onUpdate(next).then(ok => { if (ok) setBasicChanges(null); });
   };
-  const handleChange = (field: keyof Employee, value: any) => {
+  const handleChange = <F extends keyof Employee>(field: F, value: Employee[F]) => {
     setBasicChanges(previous => ({ ...previous, [field]: value }));
   };
   const draft = { ...formData, ...basicChanges };
@@ -177,7 +178,7 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
   const handleDeleteItem = (arrayField: keyof Employee, id: string) => {
     if (isReadOnly || (!isAdmin && (arrayField === 'salaryHistory' || arrayField === 'evaluations'))) return;
     if (!window.confirm("Are you sure you want to delete this record?")) return;
-    const updatedList = (formData[arrayField] as any[]).filter((item: any) => item.id !== id);
+    const updatedList = (formData[arrayField] as Array<{ id: string }>).filter(item => item.id !== id);
     const updatedEmployee = { ...formData, [arrayField]: updatedList };
     void onUpdate(updatedEmployee);
   };
@@ -284,7 +285,7 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
     const record: LeaveRecord = {
       id: Date.now().toString(),
-      type: newLeave.type as any,
+      type: newLeave.type ?? 'Annual',
       startDate: newLeave.startDate,
       endDate: newLeave.endDate,
       days: diffDays,
@@ -441,18 +442,18 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
         <section className="dx-main">
         {/* Tab Navigation */}
         <nav className="dx-tabs">
-          {[
+          {([
             { id: 'basic', label: 'Overview', icon: User },
             { id: 'contract', label: 'Contracts', icon: FileText },
             { id: 'salary', label: 'Salary', icon: DollarSign, restricted: !isAdmin },
             { id: 'hr', label: 'Performance', icon: Star, restricted: !isAdmin },
             { id: 'leave', label: 'Attendance', icon: Clock },
             { id: 'projects', label: 'Projects', icon: Briefcase },
-          ].map(tab => (
+          ] satisfies Array<{ id: DetailTab; label: string; icon: ComponentType; restricted?: boolean }>).map(tab => (
             !tab.restricted && (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
+                onClick={() => setActiveTab(tab.id)}
                 aria-current={activeTab === tab.id ? 'page' : undefined}
               >
                 <tab.icon />
@@ -521,7 +522,7 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
                         </div>
                         <div className="col-span-1">
                           <label className="fieldLabel" htmlFor={`${formId}-9-status`}>Status</label>
-                          <select id={`${formId}-9-status`} className="nbins-select" value={draft.status} disabled={formData.status === EmployeeStatus.RESIGNED} title={formData.status === EmployeeStatus.RESIGNED ? 'Use Re-employ to record the return date or correct a resignation.' : undefined} onChange={e => handleChange('status', e.target.value)}>
+                          <select id={`${formId}-9-status`} className="nbins-select" value={draft.status} disabled={formData.status === EmployeeStatus.RESIGNED} title={formData.status === EmployeeStatus.RESIGNED ? 'Use Re-employ to record the return date or correct a resignation.' : undefined} onChange={e => handleChange('status', e.target.value as Employee['status'])}>
                             {Object.values(EmployeeStatus).map(s => <option key={s} value={s}>{s}</option>)}
                           </select>
                         </div>
@@ -1014,7 +1015,7 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
       </SubModal>
       <SubModal show={!isReadOnly && showAddLeaveModal} onClose={() => setShowAddLeaveModal(false)} title="Request Leave">
         <label className="fieldLabel" htmlFor={`${formId}-28-leavetype`}>Leave Type</label>
-        <select id={`${formId}-28-leavetype`} className="nbins-select" value={newLeave.type} onChange={e => setNewLeave({ ...newLeave, type: e.target.value as any })}>
+        <select id={`${formId}-28-leavetype`} className="nbins-select" value={newLeave.type} onChange={e => setNewLeave({ ...newLeave, type: e.target.value as LeaveRecord['type'] })}>
           <option value="Annual">Annual Leave</option>
           <option value="Sick">Sick Leave</option>
           <option value="Unpaid">Unpaid Leave</option>

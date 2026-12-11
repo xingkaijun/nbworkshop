@@ -4,7 +4,7 @@ import '../styles/hr2-theme.css'
 import '../styles/hr2-yearly-print.css'
 import '../styles/hr2-host.css'
 import type { ReactNode } from 'react'
-import { useSession } from '../../auth-context'
+import { useHeroMeta } from '../../components/PageMeta'
 
 export type HrView = 'active' | 'resigned' | 'attendance' | 'yearly' | 'payroll' | 'contract' | 'settings'
 
@@ -24,9 +24,8 @@ const viewMeta: Record<HrView, { eyebrow: string; title: string; accent: string;
  * `.hr2` scopes HR2's stylesheets (see postcss.config.js); everything inside looks like HR2.
  */
 export function HrPage({ view, children, banner }: { view: HrView; children: ReactNode; banner?: ReactNode }) {
-  const session = useSession()
   const meta = viewMeta[view]
-  const role = session.user.role === 'admin' ? 'Admin' : 'Member · editor'
+  const { role, today } = useHeroMeta()
   return (
     <div className="hr2">
       <div className="nbins-hr">
@@ -46,12 +45,13 @@ export function HrPage({ view, children, banner }: { view: HrView; children: Rea
               </div>
               <div className="hr-meta">
                 <span>Today</span>
-                <strong>{new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</strong>
+                <strong>{today}</strong>
               </div>
             </div>
           </div>
           {banner}
-          <main className="nbins-main print:overflow-visible print:p-0">{children}</main>
+          {/* A div: the shell already has the page's <main> landmark. */}
+          <div className="nbins-main print:overflow-visible print:p-0">{children}</div>
         </section>
       </div>
     </div>
