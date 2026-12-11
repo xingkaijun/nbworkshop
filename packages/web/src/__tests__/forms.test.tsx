@@ -148,7 +148,7 @@ describe('forms & pages fixes', () => {
 
     const select = screen.getByRole('combobox')
     const optionTexts = Array.from(select.querySelectorAll('option')).map((o) => o.textContent)
-    expect(optionTexts).toEqual(['Everything', 'Employee', 'Assignment', 'Ship', 'Project', 'Fleet (Manager & DPA)', 'Import'])
+    expect(optionTexts).toEqual(['Everything', 'Employee', 'Assignment', 'Ship', 'Project', 'Fleet (Manager & DPA)', 'Holiday calendar', 'Contract template', 'Import'])
 
     // 切换筛选条件会中止首次未完成请求，且忽略 AbortError 不展示错误横幅
     fireEvent.change(select, { target: { value: 'fleet' } })

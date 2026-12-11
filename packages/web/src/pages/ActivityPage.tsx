@@ -10,6 +10,8 @@ const ENTITY_LABELS: Record<string, string> = {
   assignment: 'Assignment',
   fleet: 'Fleet (Manager & DPA)',
   board: 'Board',
+  calendar: 'Holiday calendar',
+  template: 'Contract template',
   import: 'Import',
 }
 
@@ -73,7 +75,7 @@ export default function ActivityPage() {
           <span>Show</span>
           <select value={entity} onChange={(e) => setEntity(e.target.value)}>
             <option value="">Everything</option>
-            {['employee', 'assignment', 'ship', 'project', 'fleet', 'import'].map((key) => <option key={key} value={key}>{ENTITY_LABELS[key]}</option>)}
+            {['employee', 'assignment', 'ship', 'project', 'fleet', 'calendar', 'template', 'import'].map((key) => <option key={key} value={key}>{ENTITY_LABELS[key]}</option>)}
           </select>
         </label>
       </section>
