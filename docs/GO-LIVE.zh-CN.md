@@ -166,7 +166,7 @@ curl -s -H 'Host: nb.kjxing.com' -H 'X-Auth-Token: forged' -H 'Accept: applicati
    systemctl restart cloudflared-sgp0-cf
    curl -s 127.0.0.1:18082/ready
    ```
-3. **【负责人】** 在 Cloudflare 的 `kjxing.com` 区域新增 CNAME：`nbworkshop` → `<隧道 id>.cfargotunnel.com`，开启代理（橙云），和 `pahub` 的那条一样。
+3. **【负责人】** 在 Cloudflare 的 `kjxing.com` 区域新增 CNAME：`nb` → `<隧道 id>.cfargotunnel.com`，开启代理（橙云），和 `pahub` 的那条一样。
 
 **检查**：`ingress rule` 显示匹配到 `127.0.0.1:8081`；`/ready` 含 `readyConnections`。在外网浏览器打开 https://nb.kjxing.com，会跳到 Auth 登录页。
 
