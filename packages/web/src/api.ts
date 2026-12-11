@@ -15,7 +15,7 @@ const MESSAGES: Record<string, string> = {
   employee_has_assignments: 'This person still has assignments on the board. Remove them there first.',
   file_too_large: 'The file is too large.',
   empty_file: 'The file is empty.',
-  invalid_resume_name: 'Choose a PDF, DOC or DOCX résumé with a valid file name.',
+  invalid_file_name: 'Choose a document, spreadsheet, text file or photo (PDF, Word, Excel, PowerPoint, TXT, CSV, JPG, PNG) with a valid file name.',
   invalid_template_name: 'Choose a .docx template with a valid file name.',
   file_not_found: 'The file no longer exists.',
   unknown_person: 'An assignment refers to someone who is no longer in the employee list.',
@@ -172,14 +172,18 @@ export const api = {
   async payroll(month: string, signal?: AbortSignal): Promise<PayrollRow[]> {
     return ((await (await request(`/api/payroll?month=${encodeURIComponent(month)}`, { signal })).json()) as { rows: PayrollRow[] }).rows
   },
-  async resumes(employeeId: string, signal?: AbortSignal): Promise<StoredFileWithUrl[]> {
+  /** The employee's stored files, newest first. */
+  async files(employeeId: string, signal?: AbortSignal): Promise<StoredFileWithUrl[]> {
     return ((await (await request(`/api/employees/${encodeURIComponent(employeeId)}/files`, { signal })).json()) as { files: StoredFileWithUrl[] }).files
   },
-  async uploadResume(employeeId: string, file: File): Promise<StoredFileWithUrl> {
+  async uploadFile(employeeId: string, file: File): Promise<StoredFileWithUrl> {
     const response = await request(`/api/employees/${encodeURIComponent(employeeId)}/files?name=${encodeURIComponent(file.name)}`, upload(file))
     return ((await response.json()) as { file: StoredFileWithUrl }).file
   },
-  /** Downloads a stored file (résumé or template) given its API path. */
+  async deleteFile(employeeId: string, fileId: string): Promise<void> {
+    await request(`/api/employees/${encodeURIComponent(employeeId)}/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' })
+  },
+  /** Downloads a stored file (an employee file or a template) given its API path. */
   async download(path: string, fallbackName: string, signal?: AbortSignal): Promise<{ blob: Blob; filename: string }> {
     if (!/^\/api\/(employees\/[^/]+\/files|contract-templates)\/[^/?#]+$/.test(path)) throw new Error('This is not a file stored in NB Workshop.')
     const response = await request(path, { signal })

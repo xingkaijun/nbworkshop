@@ -14,8 +14,12 @@ import {
   DEPARTMENT_OPTIONS,
   POSITION_OPTIONS,
 } from '../types';
-import { Mail, Phone, MapPin, IdCard, Eye, EyeOff, Copy, X, DollarSign, Briefcase, FileText, User, Star, Clock, AlertTriangle, Trash2, Plus, Edit2, Save, TrendingUp, Check, Upload, Globe, RefreshCw, UserPlus, UserMinus } from 'lucide-react';
+import { Mail, Phone, MapPin, IdCard, Eye, EyeOff, Copy, X, DollarSign, Briefcase, FileText, User, Star, Clock, AlertTriangle, Trash2, Plus, Edit2, Save, TrendingUp, Check, UserPlus, UserMinus } from 'lucide-react';
 import { employmentRangeIsActive, toLocalDateString } from '@nbw/shared';
+import { EmployeeFiles, type EmployeeFileService } from './EmployeeFiles';
+
+/** A résumé link from HR2 whose file was not brought over (http(s) outside NB Workshop); stored files are listed instead. */
+const legacyResumeLink = (url?: string) => (url && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined);
 interface EmployeeDetailProps {
   employee: Employee;
   role: Role;
@@ -24,9 +28,8 @@ interface EmployeeDetailProps {
   onUpdate: (updatedEmployee: Employee) => Promise<boolean>;
   /** Only passed for admins (deleting also removes salary and evaluations). */
   onDelete?: () => void;
-  onUploadResume?: (file: File) => Promise<string>;
-  onDownloadResume?: (url: string) => Promise<void>;
-  onScanFiles?: (id: string) => Promise<string[]>;
+  /** The employee's stored files (résumé and others). Not shown when absent. */
+  files?: EmployeeFileService;
   onResign?: (id: string, date?: string) => void;
   onReactivate?: (id: string, date?: string) => void;
   lastChanged?: string;
@@ -103,20 +106,13 @@ const OpenSubModal = ({ onClose, title, children }: DialogProps) => {
   );
 };
 const safeAvatar = (path?: string) => path?.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !Array.from(path).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ? path : undefined;
-export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, onClose, onUpdate, onDelete, onUploadResume, onDownloadResume, onScanFiles, onResign, onReactivate, leaveBalance, onDirtyChange, lastChanged }) => {
+export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, onClose, onUpdate, onDelete, files, onResign, onReactivate, leaveBalance, onDirtyChange, lastChanged }) => {
   const formId = React.useId();
   type DetailTab = 'basic' | 'contract' | 'salary' | 'hr' | 'leave' | 'projects';
   const [activeTab, setActiveTab] = useState<DetailTab>('basic');
   const [basicChanges, setBasicChanges] = useState<Partial<Employee> | null>(null);
   const isEditingBasic = basicChanges !== null;
   const formData = React.useMemo(() => normalize(employee), [employee]);
-  // Async CV requests may finish after another record/role is selected.
-  const live = React.useRef<{ id: string, role: Role, data: Employee } | null>(null);
-  useEffect(() => { live.current = { id: employee.id, role, data: formData }; return () => { live.current = null; }; }, [employee.id, role, formData]);
-  const downloadResume = async (url: string) => {
-    try { await onDownloadResume?.(url); }
-    catch { alert("Could not download the document. Check the connection and try again."); }
-  };
   // -- MODAL STATES --
   const [showAddLeaveModal, setShowAddLeaveModal] = useState(false);
   const [newLeave, setNewLeave] = useState<Partial<LeaveRecord>>({ type: 'Annual', status: 'Approved' });
@@ -137,9 +133,6 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
   const [newRemarkText, setNewRemarkText] = useState('');
   const [editingRemarkId, setEditingRemarkId] = useState<string | null>(null);
   const [editingRemarkText, setEditingRemarkText] = useState('');
-  // -- SERVER FILES STATE --
-  const [serverFiles, setServerFiles] = useState<string[]>([]);
-  const [showServerFilesModal, setShowServerFilesModal] = useState(false);
   // -- PROJECT HISTORY STATE --
   const [showAddProjectHistoryModal, setShowAddProjectHistoryModal] = useState(false);
   const [newProjectHistory, setNewProjectHistory] = useState<Partial<ProjectHistoryRecord>>({});
@@ -560,10 +553,6 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
                             <label className="fieldLabel" htmlFor={`${formId}-38-photourl`}>Photo URL</label>
                             <input id={`${formId}-38-photourl`} type="text" className="nbins-input" value={draft.photoUrl || ''} onChange={e => handleChange('photoUrl', e.target.value)} placeholder="/photos/name.jpg" />
                           </div>
-                          <div className="col-span-1">
-                            <label className="fieldLabel" htmlFor={`${formId}-39-resumeurl`}>Résumé link</label>
-                            <input id={`${formId}-39-resumeurl`} type="text" className="nbins-input" value={draft.resumeUrl || ''} onChange={e => handleChange('resumeUrl', e.target.value)} placeholder="Upload below, or paste an https:// link" />
-                          </div>
                       </>
                   </div>
                 </div>
@@ -662,84 +651,18 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
                 )}
               </div>
               </div>
-              <div className="dx-pane-head" style={{ marginTop: 28 }}><h3>Résumé</h3></div>
-              <div className="dx-resume">
-              {/* RESUME SECTION */}
-              <div className="">
-                <div className="softPanel flex items-center gap-4 rounded-2xl">
-                  {formData.resumeUrl ? (
-                    <div className="flex items-center gap-4 flex-1">
-                      <div className="p-3 bg-teal-50 rounded-2xl text-teal-600">
-                        <FileText className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-bold text-slate-800">Resume Validated</p>
-                        <button type="button" disabled={!onDownloadResume} onClick={() => downloadResume(formData.resumeUrl!)}
-                          className="text-xs text-teal-600 hover:underline flex items-center gap-1 mt-1">
-                          Download document <Globe className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-sm text-slate-400 italic flex-1">No resume uploaded.</div>
-                  )}
-                  {onUploadResume && !isReadOnly && (
-                    <div className="flex items-center gap-2">
-                      {onScanFiles && (
-                        <button
-                          onClick={async () => {
-                            if (!onScanFiles) return;
-                            let files: string[];
-                            try { files = await onScanFiles(formData.id); }
-                            catch { alert("Could not check the server. Check the connection and try again."); return; }
-                            if (live.current?.id !== formData.id || live.current.role !== role) return;
-                            if (files.length > 0) {
-                              setServerFiles(files);
-                              setShowServerFilesModal(true);
-                            } else {
-                              alert("No files found on server for this ID.");
-                            }
-                          }}
-                          className="nbins-button ghost text-sm"
-                          title="Search server for files with this ID"
-                        >
-                          <RefreshCw className="w-4 h-4" /> Check Server
-                        </button>
-                      )}
-                      <div className="relative">
-                        <input
-                          type="file"
-                          id="resume-upload"
-                          className="hidden"
-                          accept=".pdf,.doc,.docx"
-                          onChange={async (e) => {
-                            const input = e.currentTarget;
-                            const file = input.files?.[0];
-                            input.value = '';
-                            if (file) {
-                              try {
-                                const url = await onUploadResume(file);
-                                if (live.current?.id !== formData.id || live.current.role !== role) return;
-                                const updated = { ...live.current.data, resumeUrl: url };
-                                if (await onUpdate(updated)) alert("Resume uploaded successfully!");
-                              } catch {
-                                alert("Could not upload the résumé. Check the connection and try again.");
-                              }
-                            }
-                          }}
-                        />
-                        <label
-                          htmlFor="resume-upload"
-                          className="nbins-button cursor-pointer text-sm"
-                        >
-                          <Upload className="w-4 h-4" /> Upload CV
-                        </label>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-              </div>
+              {files && (
+                <>
+                  <div className="dx-pane-head" style={{ marginTop: 28 }}><h3>Files</h3></div>
+                  <EmployeeFiles
+                    employeeId={formData.id}
+                    service={files}
+                    canEdit={!isReadOnly}
+                    legacyLink={legacyResumeLink(formData.resumeUrl)}
+                    onClearLegacyLink={() => { if (window.confirm('Remove the HR2 link from this employee? The file itself is not affected.')) void onUpdate({ ...formData, resumeUrl: '' }); }}
+                  />
+                </>
+              )}
             </div>
           )}
           {/* CONTRACTS */}
@@ -1106,37 +1029,6 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
           <button disabled={!returnDate} onClick={() => {
             try { onReactivate?.(formData.id, returnDate); setShowReactivateModal(false); } catch (e) { alert(e instanceof Error ? e.message : 'Could not record re-employment.'); }
           }} className="nbins-button">Confirm Re-employment</button>
-        </div>
-      </SubModal>
-      {/* Server Files Modal */}
-      <SubModal show={!isReadOnly && showServerFilesModal} onClose={() => setShowServerFilesModal(false)} title="Server Files">
-        <p className="text-xs text-slate-500 mb-2">Found {serverFiles.length} file(s) for this employee ID.</p>
-        <div className="space-y-2 max-h-60 overflow-y-auto mb-2">
-          {serverFiles.map((url, idx) => {
-            const filename = url.split('/').pop() || url;
-            return (
-              <div key={idx} className="flex flex-col gap-1 p-2 bg-slate-50 border border-slate-200 rounded-xl">
-                <div className="text-sm font-medium text-slate-800 break-all">{filename}</div>
-                <div className="flex gap-2 mt-1">
-                  <button type="button" disabled={!onDownloadResume} onClick={() => downloadResume(url)} className="text-xs text-teal-600 hover:underline flex items-center gap-1">
-                    <Globe className="w-3 h-3" /> Download
-                  </button>
-                  <button
-                    onClick={() => {
-                      const updated = { ...formData, resumeUrl: url };
-                      void onUpdate(updated).then(ok => { if (!ok) return; setShowServerFilesModal(false); alert("Set as Resume/CV link."); });
-                    }}
-                    className="text-xs text-green-600 hover:text-green-800 flex items-center gap-1 border-l border-slate-200 pl-2 ml-1"
-                  >
-                    <Check className="w-3 h-3" /> Set as CV
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="modalActions">
-          <button onClick={() => setShowServerFilesModal(false)} className="nbins-button secondary">Close</button>
         </div>
       </SubModal>
       {/* Project History Modal */}

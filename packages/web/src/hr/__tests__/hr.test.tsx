@@ -17,6 +17,7 @@ const { mockSession, mockApi, mockEmployees } = vi.hoisted(() => ({
     saveCalendar: vi.fn(),
     deleteEmployee: vi.fn(),
     payroll: vi.fn(),
+    files: vi.fn(() => Promise.resolve([])),
   },
   mockEmployees: { list: [] as EmployeeRow[], put: vi.fn(), reload: vi.fn() },
 }))
@@ -32,6 +33,7 @@ vi.mock('../../api', async () => {
 
 import { AttendanceView } from '../components/AttendanceView'
 import { EmployeeDetail } from '../components/EmployeeDetail'
+import { EmployeeFiles, type EmployeeFileService } from '../components/EmployeeFiles'
 import { PayrollView } from '../components/PayrollView'
 import { HrProvider, useHr } from '../hr-data'
 import { Role, type Employee } from '../types'
@@ -236,5 +238,43 @@ describe('people directory (HR2 cards + drawer)', () => {
     expect(await screen.findByText('Employee dossier')).toBeInTheDocument()
     expect(screen.queryByText(/Delete record/)).not.toBeInTheDocument()
     expect(mockApi.hrAdminRecords).not.toHaveBeenCalled()
+  })
+})
+
+describe('employee files (stored on the server)', () => {
+  afterEach(cleanup)
+  const stored = (id: string, name: string) => ({ id, kind: 'resume' as const, employeeId: 'e1', name, contentType: 'application/pdf', size: 2048, createdAt: '2026-12-01T08:00:00.000Z', createdBy: 'u1', url: `/api/employees/e1/files/${id}` })
+
+  it('lists the files straight away, uploads, downloads and deletes', async () => {
+    let files = [stored('cv-1', 'Li Si CV.pdf')]
+    const service: EmployeeFileService = {
+      list: vi.fn(async () => files),
+      upload: vi.fn(async (_id: string, file: File) => { files = [stored('cv-2', file.name), ...files] }),
+      remove: vi.fn(async (_id: string, fileId: string) => { files = files.filter((f) => f.id !== fileId) }),
+      download: vi.fn(async () => undefined),
+    }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<EmployeeFiles employeeId="e1" service={service} canEdit />)
+    expect(await screen.findByRole('button', { name: 'Li Si CV.pdf' })).toBeInTheDocument()
+    expect(screen.getByText('2 KB · 2026-12-01')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Choose files to upload'), { target: { files: [new File(['x'], 'Certificate.png', { type: 'image/png' })] } })
+    expect(await screen.findByRole('button', { name: 'Certificate.png' })).toBeInTheDocument()
+    expect(service.upload).toHaveBeenCalledWith('e1', expect.any(File))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download Li Si CV.pdf' }))
+    expect(service.download).toHaveBeenCalledWith(expect.objectContaining({ id: 'cv-1' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Li Si CV.pdf' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Li Si CV.pdf' })).not.toBeInTheDocument())
+    expect(service.remove).toHaveBeenCalledWith('e1', 'cv-1')
+  })
+
+  it('is read-only without edit rights and shows a link kept from HR2', async () => {
+    const service: EmployeeFileService = { list: vi.fn(async () => []), upload: vi.fn(), remove: vi.fn(), download: vi.fn() }
+    render(<EmployeeFiles employeeId="e1" service={service} canEdit={false} legacyLink="https://dav.example.test/hr/cv2-2-e1-0f8fad5b-d9cb-469f-a165-70867728950e-Old%20CV.pdf" />)
+    expect(await screen.findByRole('link', { name: 'Old CV.pdf' })).toHaveAttribute('href', 'https://dav.example.test/hr/cv2-2-e1-0f8fad5b-d9cb-469f-a165-70867728950e-Old%20CV.pdf')
+    expect(screen.queryByRole('button', { name: /Upload files/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('No files yet.')).not.toBeInTheDocument()
   })
 })

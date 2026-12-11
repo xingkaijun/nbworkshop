@@ -7,3 +7,19 @@
 /* Drawers and dialogs sit above NB Workshop's sticky banner (z-index 60). */
 .drawerOverlay, .modalOverlay { z-index: 70; }
 .hr-hero { padding-top: 28px; }
+
+/* Employee files in the drawer (replaces HR2's single résumé panel). */
+.dx-file-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.dx-file { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-top: 1px solid var(--hr-line); }
+.dx-file:first-child { border-top: 0; }
+.dx-file-icon { width: 18px; height: 18px; flex: none; color: var(--hr-accent); }
+.dx-file.is-legacy .dx-file-icon { color: var(--hr-muted); }
+.dx-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dx-file-name { padding: 0; border: 0; background: none; text-align: left; font-size: 13px; font-weight: 600; color: var(--hr-ink); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.dx-file-name:hover { color: var(--hr-accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.dx-file-meta { font-family: var(--hr-mono); font-size: 10.5px; letter-spacing: .04em; color: var(--hr-muted); }
+.dx-file .iconGhost svg { width: 15px; height: 15px; }
+.dx-file .iconGhost.danger:hover { color: var(--hr-bad); }
+.dx-file-error { margin: 10px 0 0; font-size: 12.5px; color: var(--hr-bad); }
+.dx-file-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--hr-line-2); }
+.dx-file-hint { font-size: 11.5px; color: var(--hr-muted); }

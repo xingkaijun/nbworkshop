@@ -5,9 +5,9 @@ import React, { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AlertCircle, ArrowRight, Download, FolderOpen, LayoutGrid, List, Plus, Printer, Search, UserMinus, Users, X } from 'lucide-react'
 import { annualLeaveBalance, reactivateEmployee, toLocalDateString as toLocalDate } from '@nbw/shared'
-import { api } from '../../api'
 import { useSession } from '../../auth-context'
 import { EmployeeDetail } from '../components/EmployeeDetail'
+import { employeeFileService } from '../components/EmployeeFiles'
 import { HrPage, SaveBanner } from '../components/HrPage'
 import { useHr } from '../hr-data'
 import { DEPARTMENT_OPTIONS, EmployeeStatus, POSITION_OPTIONS, Role, type Employee } from '../types'
@@ -28,8 +28,6 @@ const localPhoto = (url: string) => {
   return parsed.origin === location.origin ? parsed.href : undefined
 }
 const initials = (name: string) => name.trim().split(/\s+/).map((part) => Array.from(part)[0]).slice(0, 2).join('')
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Unexpected error.')
-const safeLink = (url: string) => /^https?:\/\//i.test(url.trim()) ? url.trim() : ''
 
 export default function DirectoryPage({ view }: { view: 'active' | 'resigned' }) {
   const currentView = view
@@ -176,22 +174,6 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
     void hr.deleteEmployee(empId).then(() => navigate(base), () => undefined)
   }
 
-  const handleUploadResume = async (file: File, employeeId: string): Promise<string> => {
-    if (!file.size || file.size > 25 * 1024 * 1024) throw new Error('Select a nonempty file up to 25 MB.')
-    return (await api.uploadResume(employeeId, file)).url ?? ''
-  }
-  const handleDownloadResume = async (href: string) => {
-    if (href.startsWith('/api/')) {
-      const { blob, filename } = await api.download(href, 'resume')
-      downloadBlob(blob, filename)
-      return
-    }
-    // A link kept from HR2 (WebDAV) or pasted by hand: open it, http(s) only.
-    const link = safeLink(href)
-    if (!link) throw new Error('This résumé link cannot be opened.')
-    window.open(link, '_blank', 'noopener,noreferrer')
-  }
-  const handleScanFiles = async (employeeId: string) => (await api.resumes(employeeId)).map((f) => f.url ?? '').filter(Boolean)
 
   return (
     <HrPage view={currentView} banner={<SaveBanner saving={hr.saving} message={hr.message} onDismiss={hr.clearMessage} />}>
@@ -599,13 +581,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
           onClose={() => setSelectedEmployee(null)}
           onUpdate={save}
           onDelete={isAdmin ? () => handleDeleteEmployee(selectedEmployee.id) : undefined}
-          onUploadResume={canEdit ? (file) => handleUploadResume(file, selectedEmployee.id) : undefined}
-          onDownloadResume={(url) =>
-            handleDownloadResume(url).catch((error) => {
-              alert(messageOf(error))
-            })
-          }
-          onScanFiles={canEdit ? handleScanFiles : undefined}
+          files={employeeFileService}
           onResign={handleResignEmployee}
           onReactivate={handleReactivateEmployee}
           leaveBalance={getLeaveBalance(selectedEmployee)}
