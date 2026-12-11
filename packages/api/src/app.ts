@@ -22,7 +22,7 @@ import {
 } from './employees';
 import { computePayroll, deleteTemplate, insertFile, listFiles, readCalendar, readFile, resumeHref, writeCalendar } from './hr';
 import { HttpProblem } from './errors';
-import { readParticulars, writeParticulars } from './particulars';
+import { readParticulars, readShipNames, writeParticulars } from './particulars';
 
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -326,6 +326,8 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     if (id === FLEET_PARTICULARS_ID) throw new HttpProblem(404, 'ship_not_found');
     return id;
   };
+  // Ship names for the Ships page, in one request instead of one per ship.
+  app.get('/api/ship-names', (c) => c.json({ names: readShipNames(db) }));
   app.get('/api/ships/:id/particulars', (c) => c.json({ particulars: readParticulars(db, shipParam(c.req.param('id'))) }));
 
   app.put('/api/ships/:id/particulars', async (c) => {

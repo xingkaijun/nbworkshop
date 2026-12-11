@@ -203,6 +203,10 @@ export const api = {
     const response = await request('/api/board', json('PUT', data, { 'If-Match': tag }))
     return { tag: readTag(response), data: validateSchedule(await response.json()) }
   },
+  /** Ship Name from each ship's particulars, keyed by ship id (ships without a name are absent). */
+  async shipNames(signal?: AbortSignal): Promise<Record<string, string>> {
+    return ((await (await request('/api/ship-names', { signal })).json()) as { names: Record<string, string> }).names
+  },
   async particulars(shipId: string, signal?: AbortSignal): Promise<ShipParticulars> {
     return ((await (await request(`/api/ships/${encodeURIComponent(shipId)}/particulars`, { signal })).json()) as { particulars: ShipParticulars }).particulars
   },

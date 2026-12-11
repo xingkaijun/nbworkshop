@@ -222,3 +222,8 @@ html, body, #root { min-height: 100%; }
   .nbw .nbw-banner, .nbw .nbw-footer { display: none !important; }
   .nbw .shell { padding: 0; }
 }
+
+/* ------------------------------------------------------------ ships page: ship name column, copy-table button */
+.nbw .ship-name-cell { color: var(--pr-ink); }
+.nbw .ship-name-cell.is-empty { color: var(--pr-muted); }
+.nbw .copy-button.mini-action-button { width: auto; height: 27px; padding: 0 7px; gap: 3px; grid-auto-flow: column; }
