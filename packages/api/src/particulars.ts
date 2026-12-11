@@ -38,6 +38,17 @@ export function readParticulars(db: Db, shipId: string): ShipParticulars {
   return { shipId, version, fields: stored.fields, custom: stored.custom };
 }
 
+/** Ship Name from every ship's particulars, keyed by ship id. Ships without a name are left out. */
+export function readShipNames(db: Db): Record<string, string> {
+  const rows = db.prepare('SELECT ship_id, data FROM ship_particulars WHERE ship_id != ?').all(FLEET_PARTICULARS_ID) as Array<{ ship_id: string; data: string }>;
+  const names: Record<string, string> = {};
+  for (const row of rows) {
+    const name = (JSON.parse(row.data) as Stored).fields.shipName?.value.trim();
+    if (name) names[row.ship_id] = name;
+  }
+  return names;
+}
+
 /**
  * 在已有事务中保存整份船舶或船队资料（不主动开启事务，供批量导入等单事务场景复用）。
  */

@@ -2,6 +2,8 @@ import { ChevronRight, ClipboardPaste, Pencil, Plus, Trash2, X } from 'lucide-re
 import { Link } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
 import { isDateOrderValid, isValidIsoDate } from '@nbw/shared'
+import { api } from '../api'
+import { CopyButton } from '../components/CopyButton'
 import { SaveAlerts, SavePill } from '../board/components/SaveStatus'
 import { useApp } from '../board/state/AppContext'
 import type { Project, Ship } from '../board/types'
@@ -221,6 +223,42 @@ function PasteDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
+// ---------------------------------------------------------------- copy a project's milestone table
+
+const escapeHtml = (value: string) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
+/**
+ * The milestone table of one project as tab-separated text (pastes into Excel as columns) and as an HTML table
+ * (pastes into Word or Outlook as a table). Same columns and date format as on the page.
+ */
+export function milestoneTable(project: Project, ships: Ship[], names: Record<string, string>): { text: string; html: string } {
+  const header = ['Hull no.', 'Ship name', ...MILESTONES.map(([, label]) => label)]
+  const rows = ships.map((ship) => [ship.hullNumber, names[ship.id] ?? '', ...MILESTONES.map(([key]) => formatDate(ship[key]))])
+  // Tabs or line breaks inside a cell would split it into several cells in Excel.
+  const cell = (value: string) => value.replace(/[\t\r\n]+/g, ' ')
+  const text = [header, ...rows].map((row) => row.map(cell).join('\t')).join('\n')
+  const td = 'style="border:1px solid #c9d3d1;padding:4px 8px"'
+  const html =
+    `<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px">` +
+    `<caption style="text-align:left;font-weight:bold;padding:4px 0">${escapeHtml(project.name)}</caption>` +
+    `<tr>${header.map((h) => `<th ${td} align="left">${escapeHtml(h)}</th>`).join('')}</tr>` +
+    rows.map((row) => `<tr>${row.map((v) => `<td ${td}>${escapeHtml(v)}</td>`).join('')}</tr>`).join('') +
+    `</table>`
+  return { text, html }
+}
+
+/** Ship Name from each ship's particulars sheet. Loaded once per visit; the sheet is edited on its own page. */
+function useShipNames(): Record<string, string> {
+  const [names, setNames] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const ctrl = new AbortController()
+    // Names are extra information: if they cannot be loaded, the table still works without them.
+    api.shipNames(ctrl.signal).then(setNames, () => undefined)
+    return () => ctrl.abort()
+  }, [])
+  return names
+}
+
 // ---------------------------------------------------------------- page
 
 type Dialog = { kind: 'project'; project?: Project } | { kind: 'ship'; ship?: Ship; projectId?: string } | { kind: 'paste' } | null
@@ -228,6 +266,7 @@ type Dialog = { kind: 'project'; project?: Project } | { kind: 'ship'; ship?: Sh
 export default function ShipsPage() {
   const { data, save, deleteProject, deleteShip, canUndo, undo } = useApp()
   const [dialog, setDialog] = useState<Dialog>(null)
+  const shipNames = useShipNames()
   const projects = useMemo(() => [...data.projects].sort((a, b) => a.order - b.order), [data.projects])
   const shipsOf = (projectId: string) => data.ships.filter((s) => s.projectId === projectId).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.order - b.order)
   // 数据加载中或加载失败时禁用写入操作，避免基于空数据误建项目或导入
@@ -278,6 +317,7 @@ export default function ShipsPage() {
       ) : (
         projects.map((project) => {
           const ships = shipsOf(project.id)
+          const table = ships.length ? milestoneTable(project, ships, shipNames) : null
           return (
             <section className="ships-project" key={project.id} style={{ ['--project-color' as string]: project.color }}>
               <header className="ships-project-head">
@@ -285,6 +325,7 @@ export default function ShipsPage() {
                 <h2>{project.name}</h2>
                 <small>{ships.length} {ships.length === 1 ? 'ship' : 'ships'}{project.active ? '' : ' · hidden on the board'}</small>
                 <div className="ships-actions">
+                  {table && <CopyButton text={table.text} html={table.html} label={`Copy the ${project.name} milestone table`} withText className="mini-action-button" />}
                   <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'ship', projectId: project.id })}><Plus size={12} />Ship</button>
                   <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'project', project })}><Pencil size={12} />Edit</button>
                   <button className="mini-action-button" type="button" onClick={() => removeProject(project)} aria-label={`Delete project ${project.name}`}><Trash2 size={12} />Delete</button>
@@ -295,11 +336,12 @@ export default function ShipsPage() {
               ) : (
                 <div className="people-table-wrap">
                   <table className="people-table">
-                    <thead><tr><th>Hull no.</th>{MILESTONES.map(([, label]) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
+                    <thead><tr><th>Hull no.</th><th>Ship name</th>{MILESTONES.map(([, label]) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
                     <tbody>
                       {ships.map((ship) => (
                         <tr key={ship.id}>
                           <td><Link className="hull-link" to={`/ships/${encodeURIComponent(ship.id)}`} title={`Open ${ship.hullNumber} particulars`}><strong>{ship.hullNumber}</strong><ChevronRight size={13} aria-hidden="true" /></Link></td>
+                          <td className={shipNames[ship.id] ? 'ship-name-cell' : 'ship-name-cell is-empty'}>{shipNames[ship.id] ?? '—'}</td>
                           {MILESTONES.map(([key]) => <td key={key} className="numeric-cell">{formatDate(ship[key])}</td>)}
                           <td className="ships-row-actions">
                             <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'ship', ship })} aria-label={`Edit ${ship.hullNumber}`}><Pencil size={12} />Edit</button>

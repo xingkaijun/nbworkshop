@@ -43,6 +43,7 @@ const { mockPut, mockClearSnapshots, mockSession, mockState, mockApi } = vi.hois
     updateEmployee: vi.fn(),
     replaceRecords: vi.fn(),
     particulars: vi.fn(),
+    shipNames: vi.fn(() => Promise.resolve({})),
     fleetParticulars: vi.fn(),
     saveParticulars: vi.fn(),
     saveFleetParticulars: vi.fn(),
