@@ -4,11 +4,17 @@ import { AuthGate } from './auth-context'
 import { BoardProvider } from './board/state/AppContext'
 import { Layout } from './components/Layout'
 import { EmployeesProvider, useEmployees } from './employees-context'
+import { HrProvider } from './hr/hr-data'
 
 const BoardPage = lazy(() => import('./pages/BoardPage'))
 const ShipsPage = lazy(() => import('./pages/ShipsPage'))
 const ShipParticularsPage = lazy(() => import('./pages/ShipParticularsPage'))
-const DirectoryPage = lazy(() => import('./pages/DirectoryPage'))
+const DirectoryPage = lazy(() => import('./hr/pages/DirectoryPage'))
+const AttendancePage = lazy(() => import('./hr/pages/AttendancePage'))
+const YearlyPage = lazy(() => import('./hr/pages/YearlyPage'))
+const ContractsPage = lazy(() => import('./hr/pages/ContractsPage'))
+const PayrollPage = lazy(() => import('./hr/pages/PayrollPage'))
+const HrSettingsPage = lazy(() => import('./hr/pages/HrSettingsPage'))
 const ActivityPage = lazy(() => import('./pages/ActivityPage'))
 
 const page = (element: ReactNode) => <Suspense fallback={<p role="status" className="nbw-center">Loading…</p>}>{element}</Suspense>
@@ -23,8 +29,16 @@ const router = createBrowserRouter([
       { path: 'board/:page', element: page(<BoardPage />) },
       { path: 'ships', element: page(<ShipsPage />) },
       { path: 'ships/:shipId', element: page(<ShipParticularsPage />) },
-      { path: 'directory', element: page(<DirectoryPage />) },
-      { path: 'directory/:id', element: page(<DirectoryPage />) },
+      // HR (ported from HR2): directory and alumni with the employee drawer, attendance, yearly record, contracts, payroll.
+      { path: 'directory', element: page(<DirectoryPage view="active" />) },
+      { path: 'directory/:id', element: page(<DirectoryPage view="active" />) },
+      { path: 'alumni', element: page(<DirectoryPage view="resigned" />) },
+      { path: 'alumni/:id', element: page(<DirectoryPage view="resigned" />) },
+      { path: 'attendance', element: page(<AttendancePage />) },
+      { path: 'yearly', element: page(<YearlyPage />) },
+      { path: 'contracts', element: page(<ContractsPage />) },
+      { path: 'payroll', element: page(<PayrollPage />) },
+      { path: 'hr-calendar', element: page(<HrSettingsPage />) },
       { path: 'activity', element: page(<ActivityPage />) },
       { path: '*', element: <Navigate to="/board/schedule" replace /> },
     ],
@@ -36,7 +50,9 @@ function Workspace() {
   const { employees } = useEmployees()
   return (
     <BoardProvider employees={employees}>
-      <RouterProvider router={router} />
+      <HrProvider>
+        <RouterProvider router={router} />
+      </HrProvider>
     </BoardProvider>
   )
 }

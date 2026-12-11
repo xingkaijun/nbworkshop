@@ -1,4 +1,4 @@
-import type { AppRole, EmployeeRow, ParticularsInput, RecordKind, RecordKinds, ScheduleData, ShipParticulars } from '@nbw/shared'
+import type { AppRole, EmployeeRow, Holiday, MonthlyPayroll, ParticularsInput, RecordKind, RecordKinds, ScheduleData, ShipParticulars, StoredFile, WorkingDay } from '@nbw/shared'
 import { validateSchedule } from '@nbw/shared'
 
 const MESSAGES: Record<string, string> = {
@@ -7,7 +7,16 @@ const MESSAGES: Record<string, string> = {
   admin_required: 'Only an administrator can change this.',
   principal_changed: 'Your sign-in changed in another tab. Reload the page.',
   origin_required: 'The request was refused because it did not come from this page.',
-  kind_not_editable_yet: 'This kind of record cannot be edited here yet.',
+  attendance_outside_employment: 'Leave and overtime must be within the employment period.',
+  approved_leave_overlap: 'There is already approved leave in this period.',
+  approved_overtime_limit: 'Approved overtime cannot exceed one day per date.',
+  calendar_changed: 'Someone else changed the holiday calendar. Reload the page to see the latest version.',
+  employee_has_assignments: 'This person still has assignments on the board. Remove them there first.',
+  file_too_large: 'The file is too large.',
+  empty_file: 'The file is empty.',
+  invalid_resume_name: 'Choose a PDF, DOC or DOCX résumé with a valid file name.',
+  invalid_template_name: 'Choose a .docx template with a valid file name.',
+  file_not_found: 'The file no longer exists.',
   unknown_person: 'An assignment refers to someone who is no longer in the employee list.',
   invalid_schedule: 'The server rejected the board data as invalid.',
   body_too_large: 'The data is too large to save.',
@@ -103,6 +112,35 @@ const readTag = (response: Response): string => {
   return tag
 }
 
+export type StoredFileWithUrl = StoredFile & { url?: string }
+
+export interface PayrollRow {
+  employeeId: string
+  fullName: string
+  projectId: string
+  joiningDate: string
+  status: string
+  payroll: MonthlyPayroll
+}
+
+export interface CalendarRevision {
+  holidays: Holiday[]
+  workingDays: WorkingDay[]
+  revision: number
+}
+
+const filenameOf = (response: Response, fallback: string) => {
+  const header = response.headers.get('Content-Disposition') ?? ''
+  const match = /filename\*=UTF-8''([^;]+)/i.exec(header)
+  try {
+    return match ? decodeURIComponent(match[1]) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+const upload = (body: Blob): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body })
+
 export const api = {
   async session(signal?: AbortSignal): Promise<Session> {
     return (await request('/api/session', { signal })).json()
@@ -121,6 +159,49 @@ export const api = {
   },
   async replaceRecords<K extends RecordKind>(id: string, kind: K, version: number, records: RecordKinds[K][]): Promise<{ employee: EmployeeRow; records: EmployeeRecords }> {
     return (await request(`/api/employees/${encodeURIComponent(id)}/records/${kind}`, json('PUT', { version, records }))).json()
+  },
+  async deleteEmployee(id: string, version: number): Promise<void> {
+    await request(`/api/employees/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' })
+  },
+  async hrRecords(signal?: AbortSignal): Promise<Record<string, EmployeeRecords>> {
+    return ((await (await request('/api/hr/records', { signal })).json()) as { records: Record<string, EmployeeRecords> }).records
+  },
+  /** Admin only: salary and evaluations of every employee. */
+  async hrAdminRecords(signal?: AbortSignal): Promise<Record<string, EmployeeRecords>> {
+    return ((await (await request('/api/hr/admin-records', { signal })).json()) as { records: Record<string, EmployeeRecords> }).records
+  },
+  async calendar(signal?: AbortSignal): Promise<CalendarRevision> {
+    return (await request('/api/hr/calendar', { signal })).json()
+  },
+  async saveCalendar(revision: number, holidays: Holiday[], workingDays: WorkingDay[]): Promise<CalendarRevision> {
+    return (await request('/api/hr/calendar', json('PUT', { revision, holidays, workingDays }))).json()
+  },
+  /** Admin only: the monthly payroll, computed on the server. */
+  async payroll(month: string, signal?: AbortSignal): Promise<PayrollRow[]> {
+    return ((await (await request(`/api/payroll?month=${encodeURIComponent(month)}`, { signal })).json()) as { rows: PayrollRow[] }).rows
+  },
+  async resumes(employeeId: string, signal?: AbortSignal): Promise<StoredFileWithUrl[]> {
+    return ((await (await request(`/api/employees/${encodeURIComponent(employeeId)}/files`, { signal })).json()) as { files: StoredFileWithUrl[] }).files
+  },
+  async uploadResume(employeeId: string, file: File): Promise<StoredFileWithUrl> {
+    const response = await request(`/api/employees/${encodeURIComponent(employeeId)}/files?name=${encodeURIComponent(file.name)}`, upload(file))
+    return ((await response.json()) as { file: StoredFileWithUrl }).file
+  },
+  /** Downloads a stored file (résumé or template) given its API path. */
+  async download(path: string, fallbackName: string, signal?: AbortSignal): Promise<{ blob: Blob; filename: string }> {
+    if (!/^\/api\/(employees\/[^/]+\/files|contract-templates)\/[^/?#]+$/.test(path)) throw new Error('This is not a file stored in NB Workshop.')
+    const response = await request(path, { signal })
+    return { blob: await response.blob(), filename: filenameOf(response, fallbackName) }
+  },
+  async templates(signal?: AbortSignal): Promise<StoredFile[]> {
+    return ((await (await request('/api/contract-templates', { signal })).json()) as { templates: StoredFile[] }).templates
+  },
+  async uploadTemplate(file: File): Promise<StoredFile> {
+    const response = await request(`/api/contract-templates?name=${encodeURIComponent(file.name)}`, upload(file))
+    return ((await response.json()) as { template: StoredFile }).template
+  },
+  async deleteTemplate(id: string): Promise<void> {
+    await request(`/api/contract-templates/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
   async board(signal?: AbortSignal): Promise<BoardRevision> {
     const response = await request('/api/board', { signal })

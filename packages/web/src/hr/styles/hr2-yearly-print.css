@@ -1,0 +1,12 @@
+/* Copied verbatim from xingkaijun/HR2@e530362 (yearly-print.css). Scoped under .hr2 at build time by postcss.config.js. */
+.yr-calendar-key { margin: 0 0 0.6rem; font-size: 0.75rem; color: #475569; }
+.yr-date-code { margin-left: 1px; font-size: 0.65em; }
+@media print {
+  /* Fit all 12 months, totals and signatures on a single A4 portrait sheet.
+     Keep daily labels readable even when the printer omits background colors. */
+  .yr-view .yr-month .grid-cols-7 > div { height: 16px; min-height: 0; }
+  .yr-view .yr-month .yr-month-name { font-size: 11px; padding: 2px; }
+  .yr-view .yr-summary { break-inside: avoid; margin-top: 8px; }
+  .yr-view .yr-signatures { break-inside: avoid; margin-top: 10px; padding-top: 8px; }
+  .yr-view .yr-calendar-key { margin-bottom: 4px; font-size: 8px; }
+}

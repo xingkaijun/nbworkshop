@@ -1,5 +1,5 @@
-import { Activity, ClipboardList, LogOut, Ship, ShieldCheck, Users } from 'lucide-react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Activity, CalendarCheck, CalendarDays, ClipboardList, DollarSign, FileText, LogOut, Ship, ShieldCheck, Users } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useApp } from '../board/state/AppContext'
 import { clearSnapshots } from '../board/utils/snapshots'
 import { useSession } from '../auth-context'
@@ -7,7 +7,12 @@ import { useSession } from '../auth-context'
 const NAV = [
   { to: '/board', label: 'Board', icon: ClipboardList },
   { to: '/ships', label: 'Ships', icon: Ship },
-  { to: '/directory', label: 'Directory', icon: Users },
+  // HR pages, ported from HR2. Alumni and the holiday calendar are reached from Directory and Attendance.
+  { to: '/directory', label: 'Directory', icon: Users, also: ['/alumni'] },
+  { to: '/attendance', label: 'Attendance', icon: CalendarCheck, also: ['/hr-calendar'] },
+  { to: '/yearly', label: 'Yearly', icon: CalendarDays },
+  { to: '/contracts', label: 'Contracts', icon: FileText },
+  { to: '/payroll', label: 'Payroll', icon: DollarSign, adminOnly: true },
   { to: '/activity', label: 'Activity', icon: Activity },
 ]
 
@@ -15,6 +20,7 @@ const NAV = [
 export function Layout() {
   const session = useSession()
   const { save } = useApp()
+  const { pathname } = useLocation()
 
   const logout = () => {
     const unsaved = save.state === 'pending' || save.state === 'saving' || save.state === 'conflict' || save.state === 'error'
@@ -37,8 +43,8 @@ export function Layout() {
           </span>
         </Link>
         <nav className="nbw-nav" aria-label="Main navigation">
-          {NAV.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'is-active' : '')}>
+          {NAV.filter((item) => !item.adminOnly || session.user.role === 'admin').map(({ to, label, icon: Icon, also }) => (
+            <NavLink key={to} to={to} title={label} className={({ isActive }) => (isActive || also?.some((p) => pathname.startsWith(p)) ? 'is-active' : '')}>
               <Icon size={14} strokeWidth={2.4} aria-hidden="true" />
               <span>{label}</span>
             </NavLink>

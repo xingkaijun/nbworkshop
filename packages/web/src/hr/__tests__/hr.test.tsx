@@ -1,0 +1,240 @@
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import PizZip from 'pizzip'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EmployeeRow } from '@nbw/shared'
+
+const { mockSession, mockApi, mockEmployees } = vi.hoisted(() => ({
+  mockSession: { user: { id: 'u1', name: 'Tester', role: 'admin' as 'admin' | 'member' }, logoutUrl: '/logout', canSeeSalary: true, canEditParticulars: true },
+  mockApi: {
+    employee: vi.fn(),
+    createEmployee: vi.fn(),
+    updateEmployee: vi.fn(),
+    replaceRecords: vi.fn(),
+    hrRecords: vi.fn(),
+    hrAdminRecords: vi.fn(),
+    calendar: vi.fn(),
+    saveCalendar: vi.fn(),
+    deleteEmployee: vi.fn(),
+    payroll: vi.fn(),
+  },
+  mockEmployees: { list: [] as EmployeeRow[], put: vi.fn(), reload: vi.fn() },
+}))
+
+vi.mock('../../auth-context', () => ({ useSession: () => mockSession }))
+vi.mock('../../employees-context', () => ({
+  useEmployees: () => ({ employees: mockEmployees.list, loading: false, error: '', reload: mockEmployees.reload, put: mockEmployees.put }),
+}))
+vi.mock('../../api', async () => {
+  const actual = await vi.importActual<typeof import('../../api')>('../../api')
+  return { ...actual, api: mockApi }
+})
+
+import { AttendanceView } from '../components/AttendanceView'
+import { EmployeeDetail } from '../components/EmployeeDetail'
+import { PayrollView } from '../components/PayrollView'
+import { HrProvider, useHr } from '../hr-data'
+import { Role, type Employee } from '../types'
+import { readBuffer, renderContract } from '../utils/contractDocx'
+
+const row = (overrides: Partial<EmployeeRow> = {}): EmployeeRow => ({
+  id: 'e1', version: 1, updatedAt: '2026-06-01T08:00:00.000Z', updatedBy: 'u1', fullName: 'Zhang San', department: 'Hull', position: 'Supervisor',
+  status: 'Active', annualLeaveEntitlement: 12, projectId: 'H1024', joiningDate: '2024-01-01', resignationDate: '', phone: '138', email: 'zs@example.com',
+  personalEmail: '', birthday: '1990-01-01', address: '', doorCardNumber: '', idNumber: 'ID12345678', passport: 'P1234567', photoUrl: '', resumeUrl: '',
+  employmentBreaks: [], ...overrides,
+})
+const employee = (overrides: Partial<Employee> = {}): Employee => ({
+  ...row(), contracts: [], leaves: [], overtime: [], projectHistory: [], remarks: [], salaryHistory: [], evaluations: [], ...overrides,
+})
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockSession.user.role = 'admin'
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('employee drawer (HR2 EmployeeDetail)', () => {
+  it('shows salary and performance tabs to admins only', () => {
+    const props = { employee: employee({ salaryHistory: [{ id: 's', effectiveDate: '2020-01-01', amount: 12345, currency: 'RMB', changeReason: '' }] }), onClose: vi.fn(), onUpdate: vi.fn() }
+    const { rerender } = render(<EmployeeDetail {...props} role={Role.ADMIN} />)
+    expect(screen.getByRole('button', { name: /Salary/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Performance/ })).toBeInTheDocument()
+    expect(screen.getByText('RMB 12,345')).toBeInTheDocument()
+    rerender(<EmployeeDetail {...props} employee={employee()} role={Role.OPERATOR} />)
+    expect(screen.queryByRole('button', { name: /Salary/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Performance/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Delete record/)).not.toBeInTheDocument() // no onDelete for members
+  })
+
+  it('validates the profile, saves through onUpdate and keeps the form open when the save fails', async () => {
+    vi.spyOn(window, 'alert').mockImplementation(() => undefined)
+    const onUpdate = vi.fn().mockResolvedValue(false)
+    render(<EmployeeDetail employee={employee()} role={Role.OPERATOR} onClose={vi.fn()} onUpdate={onUpdate} />)
+    fireEvent.click(screen.getByRole('button', { name: /Edit profile/ }))
+    fireEvent.change(screen.getByLabelText('Annual Leave Entitlement (Days)'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }))
+    expect(window.alert).toHaveBeenCalledWith('Enter a non-negative annual leave entitlement.')
+    expect(onUpdate).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Annual Leave Entitlement (Days)'), { target: { value: '15' } })
+    fireEvent.change(screen.getByLabelText('Full Name'), { target: { value: 'Zhang San Jr' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }))
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ fullName: 'Zhang San Jr', annualLeaveEntitlement: 15 })))
+    expect(screen.getByLabelText('Full Name')).toHaveValue('Zhang San Jr') // refused by the server: edits stay
+  })
+
+  it('asks before discarding profile edits on close', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const onClose = vi.fn()
+    render(<EmployeeDetail employee={employee()} role={Role.OPERATOR} onClose={onClose} onUpdate={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /Edit profile/ }))
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '999' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close employee detail' }))
+    expect(confirm).toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('adds leave within employment and refuses overlapping approved leave', async () => {
+    vi.spyOn(window, 'alert').mockImplementation(() => undefined)
+    const onUpdate = vi.fn().mockResolvedValue(true)
+    const existing = { id: 'l1', type: 'Annual' as const, startDate: '2026-03-02', endDate: '2026-03-03', days: 2, status: 'Approved' as const }
+    render(<EmployeeDetail employee={employee({ leaves: [existing] })} role={Role.OPERATOR} onClose={vi.fn()} onUpdate={onUpdate} />)
+    fireEvent.click(screen.getByRole('button', { name: /Attendance/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Apply Leave/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Request Leave' })
+    fireEvent.change(within(dialog).getByLabelText('Start Date'), { target: { value: '2026-03-03' } })
+    fireEvent.change(within(dialog).getByLabelText('End Date'), { target: { value: '2026-03-04' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }))
+    expect(window.alert).toHaveBeenCalledWith('There is already approved leave in this period.')
+    fireEvent.change(within(dialog).getByLabelText('Start Date'), { target: { value: '2026-03-10' } })
+    fireEvent.change(within(dialog).getByLabelText('End Date'), { target: { value: '2026-03-11' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }))
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled())
+    expect(onUpdate.mock.calls[0][0].leaves).toHaveLength(2)
+    expect(onUpdate.mock.calls[0][0].leaves[1]).toMatchObject({ type: 'Annual', startDate: '2026-03-10', endDate: '2026-03-11', days: 2, status: 'Approved' })
+  })
+})
+
+describe('attendance sheet (HR2 AttendanceView)', () => {
+  it('cycles a weekday to annual leave and exports the month as CSV', async () => {
+    const onUpdate = vi.fn().mockResolvedValue(true)
+    const holidays = [{ id: 'h', startDate: '2026-06-19', endDate: '2026-06-19', name: 'Dragon Boat' }]
+    render(<AttendanceView employees={[employee()]} holidays={holidays} workingDays={[]} onUpdate={onUpdate} />)
+    fireEvent.change(screen.getByLabelText('Pick month'), { target: { value: '2026-06' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit attendance' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zhang San, 2026-06-01: x. Cycle attendance' }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ leaves: [expect.objectContaining({ type: 'Annual', startDate: '2026-06-01', endDate: '2026-06-01', status: 'Approved' })] }))
+
+    let csv = ''
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      const reader = new FileReader()
+      reader.onload = () => (csv = String(reader.result))
+      reader.readAsText(blob as Blob)
+      return 'blob:x'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    fireEvent.click(screen.getByRole('button', { name: /Export CSV/ }))
+    await waitFor(() => expect(csv).toContain('Employee,1 (M)'))
+    const line = csv.split('\n')[1]
+    expect(line.startsWith('"Zhang San",x,')).toBe(true)
+    expect(line).toContain(',H,') // 19 June holiday
+    expect(line.endsWith(',21,0,0,0,100%')).toBe(true) // 22 working days minus the holiday
+  })
+})
+
+describe('payroll sheet (HR2 PayrollView, figures from the server)', () => {
+  it('loads the month from the loader and totals by currency', async () => {
+    const payroll = { requiredWorkingDays: 22, potentialWorkingDays: 22, actualPaidDays: 22, missingDays: 0, monthlySalary: 2175, currency: 'CNY', partial: false, netCents: 217500, deductionCents: 0, netPay: 2175, deduction: 0, review: '' }
+    const load = vi.fn().mockResolvedValue([{ employeeId: 'e1', fullName: 'Zhang San', projectId: 'H1024', joiningDate: '2024-01-01', status: 'Active', payroll }])
+    render(<PayrollView load={load} />)
+    expect(await screen.findAllByText('Zhang San')).toHaveLength(2) // screen table and print table
+    expect(load).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}$/), expect.any(AbortSignal))
+    expect(screen.getAllByText('Total payable')).toHaveLength(2)
+    expect(screen.getAllByText('2,175.00').length).toBeGreaterThan(0)
+  })
+})
+
+describe('HR data provider', () => {
+  const wrapper = ({ children }: { children: ReactNode }) => <HrProvider>{children}</HrProvider>
+  it('loads records, and saves only what changed, keeping the version in step', async () => {
+    mockEmployees.list = [row()]
+    mockApi.hrRecords.mockResolvedValue({ e1: { contract: [], leave: [], overtime: [], projectHistory: [], remark: [] } })
+    mockApi.hrAdminRecords.mockResolvedValue({ e1: { salary: [], evaluation: [] } })
+    mockApi.calendar.mockResolvedValue({ holidays: [], workingDays: [], revision: 0 })
+    mockApi.updateEmployee.mockResolvedValue(row({ version: 2, phone: '1' }))
+    mockApi.replaceRecords.mockResolvedValue({ employee: row({ version: 3, phone: '1' }), records: { remark: [{ id: 'r', date: '2026-01-01', content: 'x', updatedAt: '' }] } })
+    const { result } = renderHook(() => useHr(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(mockApi.hrAdminRecords).toHaveBeenCalled()
+    const current = result.current.employees[0]
+    await act(async () => {
+      await result.current.saveEmployee({ ...current, phone: '1', remarks: [{ id: 'r', date: '2026-01-01', content: 'x', updatedAt: '' }] })
+    })
+    expect(mockApi.updateEmployee).toHaveBeenCalledWith('e1', 1, expect.objectContaining({ phone: '1' }))
+    expect(mockApi.replaceRecords).toHaveBeenCalledTimes(1)
+    expect(mockApi.replaceRecords).toHaveBeenCalledWith('e1', 'remark', 2, expect.any(Array))
+  })
+  it('never asks a member session for salary records', async () => {
+    mockSession.user.role = 'member'
+    mockEmployees.list = [row()]
+    mockApi.hrRecords.mockResolvedValue({})
+    mockApi.calendar.mockResolvedValue({ holidays: [], workingDays: [], revision: 0 })
+    const { result } = renderHook(() => useHr(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(mockApi.hrAdminRecords).not.toHaveBeenCalled()
+  })
+})
+
+describe('contract output (HR2 contractGenerator)', () => {
+  const docx = (text: string) => {
+    const zip = new PizZip()
+    zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+    zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`)
+    return new File([zip.generate({ type: 'uint8array' }) as Uint8Array<ArrayBuffer>], 'contract-local.docx')
+  }
+  const data = { employee: { fullName: 'Li Si' }, startDate: '2026-01-01', endDate: '2026-12-31', position: 'Supervisor', department: 'Hull', salary: 12000, currency: 'RMB', allowance: 500, project: 'VLEC' }
+  it('fills the placeholders of a Word template', async () => {
+    const out = await renderContract(docx('{name} {position} {totalSalary} {currency} {holiday}'), data)
+    const xml = new PizZip(await readBuffer(out)).file('word/document.xml')!.asText()
+    expect(xml).toContain('Li Si Supervisor 12,500 RMB 12')
+  })
+  it('refuses unknown placeholders and non-docx templates', async () => {
+    await expect(renderContract(docx('{nope}'), data)).rejects.toThrow(/nope|template/i)
+    await expect(renderContract(new File(['x'], 'a.pdf'), data)).rejects.toThrow(/docx/)
+  })
+})
+
+describe('people directory (HR2 cards + drawer)', () => {
+  it('shows people as cards with contract and leave, and opens the drawer from the card', async () => {
+    const { MemoryRouter, Route, Routes } = await import('react-router-dom')
+    const { default: DirectoryPage } = await import('../pages/DirectoryPage')
+    mockSession.user.role = 'member'
+    mockEmployees.list = [row(), row({ id: 'e2', fullName: 'Li Si', status: 'Resigned', resignationDate: '2025-01-31' })]
+    mockApi.hrRecords.mockResolvedValue({
+      e1: { contract: [{ id: 'c', startDate: '2024-01-01', endDate: '2099-12-31', type: 'Local', documentUrl: '' }], leave: [], overtime: [], projectHistory: [], remark: [] },
+      e2: { contract: [], leave: [], overtime: [], projectHistory: [], remark: [] },
+    })
+    mockApi.calendar.mockResolvedValue({ holidays: [], workingDays: [], revision: 0 })
+    render(
+      <HrProvider>
+        <MemoryRouter initialEntries={['/directory']}>
+          <Routes>
+            <Route path="/directory" element={<DirectoryPage view="active" />} />
+            <Route path="/directory/:id" element={<DirectoryPage view="active" />} />
+          </Routes>
+        </MemoryRouter>
+      </HrProvider>,
+    )
+    const card = (await screen.findByRole('heading', { name: 'Zhang San' })).closest('article')!
+    expect(within(card).getByText('2099-12-31')).toBeInTheDocument()
+    expect(within(card).getByText('12 days')).toBeInTheDocument()
+    expect(screen.queryByText('Li Si')).not.toBeInTheDocument() // alumni live on /alumni
+    fireEvent.click(card)
+    expect(await screen.findByText('Employee dossier')).toBeInTheDocument()
+    expect(screen.queryByText(/Delete record/)).not.toBeInTheDocument()
+    expect(mockApi.hrAdminRecords).not.toHaveBeenCalled()
+  })
+})
