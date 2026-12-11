@@ -131,6 +131,28 @@ CREATE TABLE ship_particulars (
 );
 `,
   },
+  {
+    name: '003_hr_phase2',
+    // Phase 2 (attendance, yearly records, payroll, contracts): leave, overtime and contracts already live in
+    // employee_records. New here: a revision for the holiday calendar, and stored files (résumés, contract templates)
+    // that HR2 kept in WebDAV.
+    sql: `
+CREATE TABLE calendar_meta (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL);
+INSERT INTO calendar_meta(id, revision) VALUES (1, 0);
+CREATE TABLE hr_files (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('resume','template')),
+  employee_id TEXT REFERENCES employees(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_hr_files_employee ON hr_files(kind, employee_id);
+`,
+  },
 ];
 
 export function openDb(directory: string, fileName = 'nbworkshop.sqlite'): Db {

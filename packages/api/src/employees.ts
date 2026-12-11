@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ADMIN_KINDS,
+  checkAttendance,
   MEMBER_KINDS,
   isAdminKind,
   parseEmployeeCore,
@@ -8,6 +9,8 @@ import {
   recordRange,
   type EmployeeCore,
   type EmployeeRow,
+  type LeaveRecord,
+  type OvertimeRecord,
   type RecordKind,
   type RecordKinds,
 } from '@nbw/shared';
@@ -128,6 +131,10 @@ export function updateEmployee(db: Db, who: Principal, id: string, version: unkn
     if (current.annualLeaveEntitlement !== core.annualLeaveEntitlement) changed.push('annual leave entitlement');
     if (current.photoUrl !== core.photoUrl || current.resumeUrl !== core.resumeUrl) changed.push('files');
     if (changed.length === 0) return current;
+    // A changed employment period must still cover the leave and overtime on file (HR2's server rule).
+    const leaves = readRecords(db, id, 'leave');
+    const overtime = readRecords(db, id, 'overtime');
+    checkAttendance({ ...current, leaves, overtime }, { ...core, leaves, overtime });
     writeCore(db, core, { version: current.version + 1, updatedAt: new Date().toISOString(), updatedBy: who.id }, false);
     audit(db, who, {
       action: 'employee.update',
@@ -158,8 +165,6 @@ export function readAllRecords(db: Db, who: Principal, employeeId: string): Part
   return out as Partial<{ [K in RecordKind]: RecordKinds[K][] }>;
 }
 
-/** Kinds whose edit rules (overlaps, employment ranges) are enforced by the attendance module, which ships later. */
-export const KINDS_LOCKED_FOR_NOW: readonly RecordKind[] = ['leave', 'overtime', 'contract'];
 
 const KIND_LABEL: Record<RecordKind, string> = {
   contract: 'contract',
@@ -173,13 +178,22 @@ const KIND_LABEL: Record<RecordKind, string> = {
 
 export function replaceRecords(db: Db, who: Principal, employeeId: string, kind: RecordKind, version: unknown, raw: unknown): { employee: EmployeeRow } {
   if (!Number.isInteger(version)) throw new HttpProblem(428, 'version_required');
-  if (KINDS_LOCKED_FOR_NOW.includes(kind)) throw new HttpProblem(422, 'kind_not_editable_yet');
   const records = parseRecords(kind, raw);
   const table = recordsTable(kind);
   return tx(db, () => {
     const current = getEmployee(db, employeeId);
     if (current.version !== version) throw new HttpProblem(409, 'version_conflict');
-    const before = readRecords(db, employeeId, kind).length;
+    const previous = readRecords(db, employeeId, kind);
+    const before = previous.length;
+    if (kind === 'leave' || kind === 'overtime') {
+      // Overlapping approved leave, more than one day of overtime per date, or records outside employment are refused.
+      const leaves = readRecords(db, employeeId, 'leave');
+      const overtime = readRecords(db, employeeId, 'overtime');
+      checkAttendance(
+        { ...current, leaves, overtime },
+        { ...current, leaves: kind === 'leave' ? (records as LeaveRecord[]) : leaves, overtime: kind === 'overtime' ? (records as OvertimeRecord[]) : overtime },
+      );
+    }
     db.prepare(`DELETE FROM ${table} WHERE employee_id = ? AND kind = ?`).run(employeeId, kind);
     const insert = db.prepare(`INSERT INTO ${table}(employee_id, kind, id, date_from, date_to, data) VALUES (?,?,?,?,?,?)`);
     for (const record of records) {
@@ -196,5 +210,46 @@ export function replaceRecords(db: Db, who: Principal, employeeId: string, kind:
       summary: `${current.fullName}: ${KIND_LABEL[kind]} records changed (${before} → ${records.length})`,
     });
     return { employee: getEmployee(db, employeeId) };
+  });
+}
+
+/** Member-visible records of every employee, keyed by employee id. Never reads the admin table. */
+export function readAllMemberRecords(db: Db): Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>> {
+  const out: Record<string, Record<string, unknown[]>> = {};
+  for (const id of (db.prepare('SELECT id FROM employees').all() as Array<{ id: string }>).map((r) => r.id)) {
+    out[id] = Object.fromEntries(MEMBER_KINDS.map((k) => [k, []]));
+  }
+  const rows = db.prepare('SELECT employee_id, kind, data FROM employee_records ORDER BY date_from, id').all() as Array<{ employee_id: string; kind: string; data: string }>;
+  for (const r of rows) {
+    if (!(MEMBER_KINDS as readonly string[]).includes(r.kind) || !out[r.employee_id]) continue;
+    out[r.employee_id][r.kind].push(JSON.parse(r.data));
+  }
+  return out as Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>>;
+}
+
+/** Salary and evaluations of every employee. Callers must check the admin role first. */
+export function readAllAdminRecords(db: Db): Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>> {
+  const out: Record<string, Record<string, unknown[]>> = {};
+  for (const id of (db.prepare('SELECT id FROM employees').all() as Array<{ id: string }>).map((r) => r.id)) {
+    out[id] = Object.fromEntries(ADMIN_KINDS.map((k) => [k, []]));
+  }
+  const rows = db.prepare('SELECT employee_id, kind, data FROM employee_admin_records ORDER BY date_from, id').all() as Array<{ employee_id: string; kind: string; data: string }>;
+  for (const r of rows) {
+    if (!(ADMIN_KINDS as readonly string[]).includes(r.kind) || !out[r.employee_id]) continue;
+    out[r.employee_id][r.kind].push(JSON.parse(r.data));
+  }
+  return out as Record<string, Partial<{ [K in RecordKind]: RecordKinds[K][] }>>;
+}
+
+/** Deletes an employee with all records and files. Refused while the board still assigns the person. */
+export function deleteEmployee(db: Db, who: Principal, id: string, version: unknown): void {
+  if (!Number.isInteger(version)) throw new HttpProblem(428, 'version_required');
+  tx(db, () => {
+    const current = getEmployee(db, id);
+    if (current.version !== version) throw new HttpProblem(409, 'version_conflict');
+    const assigned = Number((db.prepare('SELECT COUNT(*) AS n FROM assignments WHERE person_id = ?').get(id) as { n: number }).n);
+    if (assigned > 0) throw new HttpProblem(409, 'employee_has_assignments');
+    db.prepare('DELETE FROM employees WHERE id = ?').run(id);
+    audit(db, who, { action: 'employee.delete', entity: 'employee', entityId: id, summary: `Deleted employee ${current.fullName}` });
   });
 }

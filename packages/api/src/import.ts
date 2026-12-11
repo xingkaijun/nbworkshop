@@ -1,9 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   FLEET_PARTICULARS_ID,
   isAdminKind,
   parseBoardFile,
+  isResumeName,
+  MAX_RESUME_BYTES,
+  MAX_TEMPLATE_BYTES,
+  parseCalendar,
   parseEmployeeCore,
   parseRecords,
   recordRange,
@@ -13,6 +18,7 @@ import {
 import { audit, type Principal } from './audit';
 import { readBoard, writeBoard } from './board';
 import { tx, type Db } from './db';
+import { insertFile, replaceCalendarRows, resumeHref } from './hr';
 import { readParticulars, writeParticularsInTx } from './particulars';
 
 export const SYSTEM_USER: Principal = { id: 'system', sid: 'cli', name: 'CLI import', role: 'admin' };
@@ -54,21 +60,56 @@ const CORE_FIELDS = new Set([
 export interface Hr2ImportResult {
   employees: number;
   records: number;
+  /** Imported records per kind (contract, leave, overtime, projectHistory, remark, salary, evaluation). */
+  byKind: Record<string, number>;
   holidays: number;
   workingDays: number;
+  /** Résumé files found in the --files folder and stored; their employees now link to the stored copy. */
+  resumes: number;
+  /** Résumé links whose file was not in the --files folder (left as they were). */
+  missingResumes: string[];
+  /** Contract templates (cont*.docx) stored from the --files folder. */
+  templates: number;
 }
+
+/** The original file name inside HR2's WebDAV attachment name (cv2-<len>-<id>-<uuid>-<name>). */
+export function resumeDisplayName(fileName: string, employeeId: string): string {
+  const prefix = 'cv2-' + employeeId.length + '-' + employeeId + '-';
+  if (fileName.startsWith(prefix)) {
+    const rest = fileName.slice(prefix.length);
+    if (/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}-/i.test(rest)) return rest.slice(37);
+  }
+  return fileName;
+}
+
+const baseName = (url: string): string => {
+  try {
+    return decodeURIComponent(new URL(url, 'https://hr2.invalid/').pathname.split('/').pop() ?? '');
+  } catch {
+    return '';
+  }
+};
 
 /**
  * Imports HR2 employees (with salary and evaluations), holidays and make-up working days. Employee ids are kept, so
  * assignments and links stay valid. Refuses to touch a database that already has employees unless `force` is set;
  * with `force`, employees with the same id are overwritten. Any invalid record aborts the whole import.
  */
-export function importHr2(db: Db, payload: unknown, opts: { force?: boolean } = {}): Hr2ImportResult {
+export function importHr2(db: Db, payload: unknown, opts: { force?: boolean; filesDir?: string } = {}): Hr2ImportResult {
   const data = obj(payload);
   const employees = data.employees;
   if (!Array.isArray(employees)) throw new Error('The file has no employees list. Pass an HR2 backup or hr2.sqlite.');
-  const holidays = Array.isArray(data.holidays) ? data.holidays : [];
-  const workingDays = Array.isArray(data.workingDays) ? data.workingDays : [];
+  // Holidays and make-up days are checked up front too: a bad one aborts the whole import.
+  let calendar: ReturnType<typeof parseCalendar>;
+  try {
+    calendar = parseCalendar({ holidays: Array.isArray(data.holidays) ? data.holidays : [], workingDays: Array.isArray(data.workingDays) ? data.workingDays : [] });
+  } catch (error) {
+    throw new Error(`The holiday calendar is invalid (${error instanceof ValidationError ? error.code : 'error'}); nothing was imported.`);
+  }
+  const { holidays, workingDays } = calendar;
+  const filesDir = opts.filesDir;
+  if (filesDir && (!existsSync(filesDir) || !lstatSync(filesDir).isDirectory())) throw new Error('--files must be a folder: ' + filesDir);
+  const folderFiles = filesDir ? new Set(readdirSync(filesDir).filter((name) => lstatSync(join(filesDir, name)).isFile())) : new Set<string>();
   const existing = Number((db.prepare('SELECT COUNT(*) AS n FROM employees').get() as { n: number }).n);
   if (existing > 0 && !opts.force) throw new Error(`The database already has ${existing} employees. Use --force to overwrite employees with the same id.`);
 
@@ -76,6 +117,9 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean } = 
     const problems: string[] = [];
     const now = new Date().toISOString();
     let records = 0;
+    const byKind: Record<string, number> = {};
+    let resumes = 0;
+    const missingResumes: string[] = [];
     const seen = new Set<string>();
     for (const raw of employees) {
       const e = obj(raw);
@@ -115,6 +159,23 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean } = 
             const range = recordRange(kind, record);
             insert.run(id, kind, (record as { id: string }).id, range.from, range.to, JSON.stringify(record));
             records += 1;
+            byKind[kind] = (byKind[kind] ?? 0) + 1;
+          }
+        }
+        // Résumés lived in HR2's WebDAV folder. With --files <folder> (a copy of that folder), the file is stored
+        // here and the employee's résumé link points at the stored copy.
+        if (filesDir && core.resumeUrl && !/^\/api\//.test(core.resumeUrl)) {
+          const fileName = baseName(core.resumeUrl);
+          if (fileName && folderFiles.has(fileName)) {
+            const bytes = readFileSync(join(filesDir, fileName));
+            const display = resumeDisplayName(fileName, id);
+            if (bytes.length > MAX_RESUME_BYTES || !isResumeName(display)) throw new ValidationError('invalid_resume_file');
+            db.prepare("DELETE FROM hr_files WHERE kind = 'resume' AND employee_id = ? AND name = ?").run(id, display);
+            const stored = insertFile(db, SYSTEM_USER, 'resume', display, new Uint8Array(bytes), id, { inTx: true });
+            db.prepare('UPDATE employees SET resume_url = ? WHERE id = ?').run(resumeHref(id, stored.id), id);
+            resumes += 1;
+          } else {
+            missingResumes.push(`${id}: ${fileName || core.resumeUrl}`);
           }
         }
       } catch (error) {
@@ -125,21 +186,25 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean } = 
     if (problems.length) {
       throw new Error(`${problems.length} employee record(s) are invalid; nothing was imported:\n  ` + problems.slice(0, 20).join('\n  '));
     }
-    db.exec('DELETE FROM holidays; DELETE FROM working_days;');
-    for (const h of holidays) {
-      const r = obj(h);
-      db.prepare('INSERT OR REPLACE INTO holidays(id, start_date, end_date, name) VALUES (?,?,?,?)').run(String(r.id), String(r.startDate), String(r.endDate ?? r.startDate), String(r.name ?? ''));
+    replaceCalendarRows(db, calendar);
+    let templates = 0;
+    if (filesDir) {
+      for (const name of [...folderFiles].filter((n) => /^cont[^/\\]*\.docx$/i.test(n)).sort()) {
+        const bytes = readFileSync(join(filesDir, name));
+        if (!bytes.length || bytes.length > MAX_TEMPLATE_BYTES) throw new Error(`Contract template ${name} is empty or larger than 10 MB; nothing was imported.`);
+        db.prepare("DELETE FROM hr_files WHERE kind = 'template' AND name = ?").run(name);
+        insertFile(db, SYSTEM_USER, 'template', name, new Uint8Array(bytes), undefined, { inTx: true });
+        templates += 1;
+      }
     }
-    for (const w of workingDays) {
-      const r = obj(w);
-      db.prepare('INSERT OR REPLACE INTO working_days(id, date, name) VALUES (?,?,?)').run(String(r.id), String(r.date), String(r.name ?? ''));
-    }
+    // Counts only: never salary or evaluation values.
+    const counts = ['contract', 'leave', 'overtime', 'projectHistory', 'remark'].map((k) => `${byKind[k] ?? 0} ${k}`).join(', ');
     audit(db, SYSTEM_USER, {
       action: 'import.hr2',
       entity: 'import',
-      summary: `Imported ${employees.length} employees, ${holidays.length} holidays and ${workingDays.length} working days from HR2`,
+      summary: `Imported ${employees.length} employees (${counts}), ${holidays.length} holidays, ${workingDays.length} working days, ${resumes} résumés and ${templates} contract templates from HR2`,
     });
-    return { employees: employees.length, records, holidays: holidays.length, workingDays: workingDays.length };
+    return { employees: employees.length, records, byKind, holidays: holidays.length, workingDays: workingDays.length, resumes, missingResumes, templates };
   });
 }
 

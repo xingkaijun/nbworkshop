@@ -3,13 +3,24 @@ import { extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { Hono, type Context } from 'hono';
-import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, ValidationError, type RecordKind } from '@nbw/shared';
+import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, isValidMonth, MAX_RESUME_BYTES, MAX_TEMPLATE_BYTES, ValidationError, type RecordKind } from '@nbw/shared';
 import { listAudit, type Principal } from './audit';
 import { createAuthenticator, type Authenticator } from './auth';
 import { readBoard, writeBoard } from './board';
 import { inside, type Config } from './config';
 import { openDb, type Db } from './db';
-import { createEmployee, getEmployee, listEmployees, readAllRecords, replaceRecords, updateEmployee } from './employees';
+import {
+  createEmployee,
+  deleteEmployee,
+  getEmployee,
+  listEmployees,
+  readAllAdminRecords,
+  readAllMemberRecords,
+  readAllRecords,
+  replaceRecords,
+  updateEmployee,
+} from './employees';
+import { computePayroll, deleteTemplate, insertFile, listFiles, readCalendar, readFile, resumeHref, writeCalendar } from './hr';
 import { HttpProblem } from './errors';
 import { readParticulars, writeParticulars } from './particulars';
 
@@ -68,6 +79,33 @@ async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
     throw new HttpProblem(400, 'invalid_json');
   }
 }
+
+/** Reads a raw file upload (application/octet-stream) of at most `max` bytes. */
+async function readBytes(c: Context, max: number): Promise<Uint8Array> {
+  if (c.req.header('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/octet-stream') throw new HttpProblem(415, 'binary_required');
+  if (Number(c.req.header('content-length')) > max) throw new HttpProblem(413, 'file_too_large');
+  const body = c.req.raw.body;
+  if (!body) throw new HttpProblem(400, 'empty_file');
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      throw new HttpProblem(413, 'file_too_large');
+    }
+    chunks.push(value);
+  }
+  return new Uint8Array(Buffer.concat(chunks, size));
+}
+
+const download = (name: string, type: string, data: Uint8Array) =>
+  new Response(Buffer.from(data), {
+    headers: { 'Content-Type': type, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` },
+  });
 
 const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -182,6 +220,92 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     const body = asObject(await readJson(c));
     const result = replaceRecords(db, user, c.req.param('id'), kind as RecordKind, body.version, body.records);
     return c.json({ ...result, records: readAllRecords(db, user, c.req.param('id')) });
+  });
+
+  app.delete('/api/employees/:id', (c) => {
+    const user = c.get('user');
+    // Deleting also removes salary and evaluations, so only an admin may do it.
+    if (!can(user.role, 'employee.delete')) throw new HttpProblem(403, 'admin_required');
+    deleteEmployee(db, user, c.req.param('id'), Number(c.req.query('version')));
+    return c.json({ ok: true });
+  });
+
+  // ---- HR phase 2: bulk records, holiday calendar, payroll, résumés and contract templates
+  app.get('/api/hr/records', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    // Member kinds only (contracts, leave, overtime, project history, remarks); never reads the admin table.
+    return c.json({ records: readAllMemberRecords(db) });
+  });
+
+  app.get('/api/hr/admin-records', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'salary.read') || !can(user.role, 'evaluation.read')) throw new HttpProblem(403, 'admin_required');
+    return c.json({ records: readAllAdminRecords(db) });
+  });
+
+  app.get('/api/hr/calendar', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    return c.json(readCalendar(db));
+  });
+
+  app.put('/api/hr/calendar', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const body = asObject(await readJson(c, 1024 * 1024));
+    return c.json(writeCalendar(db, user, body.revision, body));
+  });
+
+  app.get('/api/payroll', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'payroll.read')) throw new HttpProblem(403, 'admin_required');
+    const month = c.req.query('month');
+    if (!isValidMonth(month)) throw new HttpProblem(400, 'invalid_month');
+    return c.json({ month, rows: computePayroll(db, month) });
+  });
+
+  app.get('/api/employees/:id/files', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    const employee = getEmployee(db, c.req.param('id'));
+    return c.json({ files: listFiles(db, 'resume', employee.id).map((f) => ({ ...f, url: resumeHref(employee.id, f.id) })) });
+  });
+
+  app.post('/api/employees/:id/files', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const employee = getEmployee(db, c.req.param('id'));
+    const file = insertFile(db, user, 'resume', c.req.query('name') ?? '', await readBytes(c, MAX_RESUME_BYTES), employee.id);
+    return c.json({ file: { ...file, url: resumeHref(employee.id, file.id) } }, 201);
+  });
+
+  app.get('/api/employees/:id/files/:fileId', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    const { file, data } = readFile(db, 'resume', c.req.param('fileId'), c.req.param('id'));
+    return download(file.name, file.contentType, data);
+  });
+
+  app.get('/api/contract-templates', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    return c.json({ templates: listFiles(db, 'template') });
+  });
+
+  app.post('/api/contract-templates', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const file = insertFile(db, user, 'template', c.req.query('name') ?? '', await readBytes(c, MAX_TEMPLATE_BYTES));
+    return c.json({ template: file }, 201);
+  });
+
+  app.get('/api/contract-templates/:id', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    const { file, data } = readFile(db, 'template', c.req.param('id'));
+    return download(file.name, file.contentType, data);
+  });
+
+  app.delete('/api/contract-templates/:id', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    deleteTemplate(db, user, c.req.param('id'));
+    return c.json({ ok: true });
   });
 
   // ---- board
