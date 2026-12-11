@@ -76,7 +76,7 @@ describe('holiday calendar', () => {
   });
 });
 
-describe('résumés and contract templates', () => {
+describe('employee files and contract templates', () => {
   it('stores, lists and downloads a résumé', async () => {
     const r = await upload(member, '/api/employees/E2/files?name=' + encodeURIComponent('Li Si CV.pdf'), new TextEncoder().encode('%PDF-1.4 test'));
     expect(r.status).toBe(201);
@@ -90,6 +90,19 @@ describe('résumés and contract templates', () => {
     expect(await got.text()).toBe('%PDF-1.4 test');
     // Another employee's file id does not resolve.
     expect((await h.call(member, `/api/employees/E1/files/${file.id}`)).status).toBe(404);
+  });
+  it('accepts other document and photo types, and deletes a file of the right employee only', async () => {
+    const png = await upload(member, '/api/employees/E2/files?name=' + encodeURIComponent('Welding cert.PNG'), 'png');
+    expect(png.status).toBe(201);
+    const { file } = (await png.json()) as { file: { id: string; url: string } };
+    expect((await fetch(h.base + file.url, { headers: { 'x-auth-token': member } })).headers.get('content-type')).toBe('image/png');
+    expect((await upload(member, '/api/employees/E2/files?name=sheet.xlsx', 'x')).status).toBe(201);
+    expect((await upload(member, '/api/employees/E2/files?name=x.constructor', 'x')).status).toBe(422);
+    expect((await h.call(member, `/api/employees/E1/files/${file.id}`, { method: 'DELETE' })).status).toBe(404);
+    expect((await h.call(member, `/api/employees/E2/files/${file.id}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await h.call(member, '/api/employees/E2/files')).body.files.map((f: { name: string }) => f.name)).not.toContain('Welding cert.PNG');
+    const audit = JSON.stringify((await h.call(admin, '/api/audit')).body);
+    expect(audit).toContain('Deleted file for Li Si: Welding cert.PNG');
   });
   it('refuses bad names, empty bodies, JSON bodies and foreign origins', async () => {
     expect((await upload(member, '/api/employees/E2/files?name=run.exe', 'x')).status).toBe(422);

@@ -286,6 +286,22 @@ const until = async (fn, timeout = 12000) => {
   await page.getByRole('button', { name: /^Save$/ }).click();
   check('profile saved from the drawer', await until(async () => (await employee('E1')).employee.phone === '+65 1234'));
 
+  // Files: listed straight away from the server; upload two, download one, delete one.
+  const filesOfE1 = async () => (await json(tokens.admin, '/api/employees/E1/files')).files.map((f) => f.name).sort().join(',');
+  check('drawer shows the files section', await page.getByText('No files yet.').isVisible());
+  await page.getByLabel('Choose files to upload').setInputFiles([
+    { name: 'Zhang San CV.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') },
+    { name: 'Welding cert.png', mimeType: 'image/png', buffer: Buffer.from('png-e2e') },
+  ]);
+  check('two files uploaded from the drawer', await until(async () => (await filesOfE1()) === 'Welding cert.png,Zhang San CV.pdf'));
+  await page.getByRole('button', { name: 'Zhang San CV.pdf', exact: true }).waitFor();
+  const fileDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download Zhang San CV.pdf' }).click();
+  check('file downloads with its name', (await fileDownload).suggestedFilename() === 'Zhang San CV.pdf');
+  await page.getByRole('button', { name: 'Delete Welding cert.png' }).click();
+  check('file deleted from the drawer', await until(async () => (await filesOfE1()) === 'Zhang San CV.pdf'));
+  await page.screenshot({ path: `${shots}/hr-drawer-files.png` });
+
   await page.locator('.dx-tabs').getByRole('button', { name: /Salary/ }).click();
   check('admin sees the salary history', await page.getByText('USD 98,765').first().isVisible());
   await page.getByRole('button', { name: /Add Record/ }).click();
@@ -348,7 +364,7 @@ const until = async (fn, timeout = 12000) => {
   await page.getByRole('button', { name: 'Save this template for everyone' }).click();
   await page.getByText('Template contract-local.docx saved for everyone.').waitFor();
   check('template stored on the server', JSON.parse((await api(tokens.member, '/api/contract-templates')).text).templates.length === 1);
-  await page.getByLabel('WebDAV contract template').selectOption({ label: 'contract-local.docx' });
+  await page.getByLabel('Stored contract template').selectOption({ label: 'contract-local.docx' });
   await page.getByLabel('Contract employee').selectOption('E1');
   await page.getByLabel('Start Date').fill('2026-01-01');
   await page.getByLabel('End Date').fill('2026-12-31');

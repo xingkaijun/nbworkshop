@@ -15,7 +15,7 @@ import {
   reactivateEmployee,
   validateContractData,
   attendanceCsvName,
-  isResumeName,
+  isEmployeeFileName,
   CALENDAR_PRESETS,
   type PayrollEmployee,
 } from './hr';
@@ -142,8 +142,8 @@ describe('calendar data, contracts and files', () => {
   it('escapes CSV formulas and checks résumé names', () => {
     expect(attendanceCsvName('=cmd')).toBe(`"'=cmd"`);
     expect(attendanceCsvName('A "B"')).toBe('"A ""B"""');
-    expect(isResumeName('cv.pdf')).toBe(true);
-    expect(isResumeName('../cv.pdf')).toBe(false);
-    expect(isResumeName('cv.exe')).toBe(false);
+    expect(isEmployeeFileName('cv.pdf')).toBe(true);
+    expect(isEmployeeFileName('../cv.pdf')).toBe(false);
+    expect(isEmployeeFileName('cv.exe')).toBe(false);
   });
 });

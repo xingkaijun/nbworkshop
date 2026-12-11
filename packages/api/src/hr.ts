@@ -3,7 +3,7 @@ import {
   calculateMonthlyPayroll,
   documentContentType,
   employeeOverlapsMonth,
-  isResumeName,
+  isEmployeeFileName,
   isTemplateName,
   parseCalendar,
   type FileKind,
@@ -105,11 +105,11 @@ export function readFile(db: Db, kind: FileKind, id: string, employeeId?: string
 
 /** Stores a file; inside an open transaction (the import) when `inTx` is set. */
 export function insertFile(db: Db, who: Principal, kind: FileKind, name: string, data: Uint8Array, employeeId?: string, opts: { inTx?: boolean } = {}): StoredFile {
-  if (kind === 'resume' ? !isResumeName(name) : !isTemplateName(name)) throw new HttpProblem(422, kind === 'resume' ? 'invalid_resume_name' : 'invalid_template_name');
+  if (kind === 'resume' ? !isEmployeeFileName(name) : !isTemplateName(name)) throw new HttpProblem(422, kind === 'resume' ? 'invalid_file_name' : 'invalid_template_name');
   if (!data.length) throw new HttpProblem(400, 'empty_file');
   const run = () => {
     let label = 'contract template';
-    if (kind === 'resume') label = `résumé for ${getEmployee(db, employeeId ?? '').fullName}`;
+    if (kind === 'resume') label = `file for ${getEmployee(db, employeeId ?? '').fullName}`;
     const id = (kind === 'resume' ? 'cv-' : 'tpl-') + randomUUID();
     db.prepare('INSERT INTO hr_files(id, kind, employee_id, name, content_type, size, data, created_at, created_by) VALUES (?,?,?,?,?,?,?,?,?)').run(
       id, kind, kind === 'resume' ? employeeId! : null, name, documentContentType(name), data.length, data, new Date().toISOString(), who.id,
@@ -120,6 +120,15 @@ export function insertFile(db: Db, who: Principal, kind: FileKind, name: string,
   return opts.inTx ? run() : tx(db, run);
 }
 
+/** Deletes one of an employee's files. */
+export function deleteEmployeeFile(db: Db, who: Principal, employeeId: string, id: string): void {
+  tx(db, () => {
+    const { file } = readFile(db, 'resume', id, employeeId);
+    db.prepare("DELETE FROM hr_files WHERE id = ? AND kind = 'resume'").run(id);
+    audit(db, who, { action: 'file.resume', entity: 'employee', entityId: employeeId, summary: `Deleted file for ${getEmployee(db, employeeId).fullName}: ${file.name}` });
+  });
+}
+
 export function deleteTemplate(db: Db, who: Principal, id: string): void {
   tx(db, () => {
     const { file } = readFile(db, 'template', id);
@@ -128,5 +137,5 @@ export function deleteTemplate(db: Db, who: Principal, id: string): void {
   });
 }
 
-/** Where the web app downloads a stored résumé from. Saved in the employee's resumeUrl. */
+/** Where the web app downloads an employee file from (also what an imported HR2 résumé link is rewritten to). */
 export const resumeHref = (employeeId: string, fileId: string) => `/api/employees/${encodeURIComponent(employeeId)}/files/${encodeURIComponent(fileId)}`;

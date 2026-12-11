@@ -3,7 +3,7 @@ import { extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { Hono, type Context } from 'hono';
-import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, isValidMonth, MAX_RESUME_BYTES, MAX_TEMPLATE_BYTES, ValidationError, type RecordKind } from '@nbw/shared';
+import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, isValidMonth, MAX_EMPLOYEE_FILE_BYTES, MAX_TEMPLATE_BYTES, ValidationError, type RecordKind } from '@nbw/shared';
 import { listAudit, type Principal } from './audit';
 import { createAuthenticator, type Authenticator } from './auth';
 import { readBoard, writeBoard } from './board';
@@ -20,7 +20,7 @@ import {
   replaceRecords,
   updateEmployee,
 } from './employees';
-import { computePayroll, deleteTemplate, insertFile, listFiles, readCalendar, readFile, resumeHref, writeCalendar } from './hr';
+import { computePayroll, deleteEmployeeFile, deleteTemplate, insertFile, listFiles, readCalendar, readFile, resumeHref, writeCalendar } from './hr';
 import { HttpProblem } from './errors';
 import { readParticulars, readShipNames, writeParticulars } from './particulars';
 
@@ -262,7 +262,7 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     const user = c.get('user');
     if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
     const employee = getEmployee(db, c.req.param('id'));
-    const file = insertFile(db, user, 'resume', c.req.query('name') ?? '', await readBytes(c, MAX_RESUME_BYTES), employee.id);
+    const file = insertFile(db, user, 'resume', c.req.query('name') ?? '', await readBytes(c, MAX_EMPLOYEE_FILE_BYTES), employee.id);
     return c.json({ file: { ...file, url: resumeHref(employee.id, file.id) } }, 201);
   });
 
@@ -270,6 +270,13 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
     const { file, data } = readFile(db, 'resume', c.req.param('fileId'), c.req.param('id'));
     return download(file.name, file.contentType, data);
+  });
+
+  app.delete('/api/employees/:id/files/:fileId', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    deleteEmployeeFile(db, user, c.req.param('id'), c.req.param('fileId'));
+    return c.json({ ok: true });
   });
 
   app.get('/api/contract-templates', (c) => {

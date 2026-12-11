@@ -210,7 +210,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
                     ) : templates.length > 0 ? (
                         <>
                             <select
-                                aria-label="WebDAV contract template"
+                                aria-label="Stored contract template"
                                 value={selectedTemplateId}
                                 onChange={(e) => { setSelectedTemplateId(e.target.value); setLocalTemplate(null); setSuccess(null); setError(null); }}
                                 className="nbins-select"

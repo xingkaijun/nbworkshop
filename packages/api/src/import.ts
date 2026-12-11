@@ -5,8 +5,8 @@ import {
   FLEET_PARTICULARS_ID,
   isAdminKind,
   parseBoardFile,
-  isResumeName,
-  MAX_RESUME_BYTES,
+  isEmployeeFileName,
+  MAX_EMPLOYEE_FILE_BYTES,
   MAX_TEMPLATE_BYTES,
   parseCalendar,
   parseEmployeeCore,
@@ -169,7 +169,7 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean; fil
           if (fileName && folderFiles.has(fileName)) {
             const bytes = readFileSync(join(filesDir, fileName));
             const display = resumeDisplayName(fileName, id);
-            if (bytes.length > MAX_RESUME_BYTES || !isResumeName(display)) throw new ValidationError('invalid_resume_file');
+            if (bytes.length > MAX_EMPLOYEE_FILE_BYTES || !isEmployeeFileName(display)) throw new ValidationError('invalid_resume_file');
             db.prepare("DELETE FROM hr_files WHERE kind = 'resume' AND employee_id = ? AND name = ?").run(id, display);
             const stored = insertFile(db, SYSTEM_USER, 'resume', display, new Uint8Array(bytes), id, { inTx: true });
             db.prepare('UPDATE employees SET resume_url = ? WHERE id = ?').run(resumeHref(id, stored.id), id);
