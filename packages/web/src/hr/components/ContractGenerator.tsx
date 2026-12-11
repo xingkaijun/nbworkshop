@@ -81,7 +81,9 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
         setUploading(true); setError(null); setSuccess(null);
         try {
             const saved = await api.uploadTemplate(file);
-            setRefresh(n => n + 1);
+            setTemplates(list => [...list, { id: saved.id, name: saved.name, url: saved.id, file: null }].sort((a, b) => a.name.localeCompare(b.name)));
+            setSelectedTemplateId(saved.id);
+            setLocalTemplate(null);
             setSuccess(`Template ${saved.name} saved for everyone.`);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not save the template.');

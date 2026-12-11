@@ -268,31 +268,102 @@ const until = async (fn, timeout = 12000) => {
   await context.close();
 }
 
-// ------------------------------------------------------------------ admin: directory with salary
+// ------------------------------------------------------------------ admin: HR pages ported from HR2
 {
   const { page, problems, context } = await open('admin');
+  const employee = async (id) => JSON.parse((await api(tokens.admin, `/api/employees/${id}`)).text);
   await page.goto(base + '/directory');
-  await page.getByText('Zhang San').first().waitFor();
-  check('active filter hides resigned', (await page.getByText('Zhao Liu').count()) === 0);
-  await page.getByRole('row', { name: /Zhang San/ }).click();
+  await page.getByRole('heading', { name: 'Zhang San' }).waitFor();
+  check('people are shown as cards', (await page.locator('article.hr-person').count()) === 3);
+  check('active view hides resigned', (await page.getByText('Zhao Liu').count()) === 0);
+  await page.screenshot({ path: `${shots}/hr-directory.png`, fullPage: true });
+  await page.locator('article.hr-person', { hasText: 'Zhang San' }).click();
   await page.waitForURL('**/directory/E1');
-  await page.getByRole('dialog').waitFor();
-  check('deep link opens the employee', await page.getByRole('heading', { name: 'Zhang San' }).isVisible());
+  await page.getByText('Employee dossier').waitFor();
+  check('card opens the dossier drawer', await page.locator('.dx-sheet').isVisible());
+  await page.getByRole('button', { name: /Edit profile/ }).click();
   await page.getByLabel('Phone').fill('+65 1234');
-  await page.getByRole('button', { name: 'Save changes' }).click();
-  await page.waitForFunction(async () => (await (await fetch('/api/employees/E1')).json()).employee.phone === '+65 1234');
-  await page.getByRole('button', { name: 'Salary' }).click();
-  const amount = page.getByLabel('Amount');
-  check('admin sees the salary amount', (await amount.inputValue()) === '98765');
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByLabel('Amount').nth(1).fill('111222');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.waitForFunction(async () => (await (await fetch('/api/employees/E1')).json()).records.salary.length === 2);
-  await page.screenshot({ path: `${shots}/directory-salary.png` });
-  await page.getByRole('button', { name: 'Evaluations' }).click();
-  check('admin sees evaluations', (await page.getByLabel('Comments').inputValue()) === 'secret review text');
-  await page.getByRole('button', { name: 'Close' }).first().click();
-  check('no console errors (directory)', problems.length === 0, problems.join(' | ').slice(0, 300));
+  await page.getByRole('button', { name: /^Save$/ }).click();
+  check('profile saved from the drawer', await until(async () => (await employee('E1')).employee.phone === '+65 1234'));
+
+  await page.locator('.dx-tabs').getByRole('button', { name: /Salary/ }).click();
+  check('admin sees the salary history', await page.getByText('USD 98,765').first().isVisible());
+  await page.getByRole('button', { name: /Add Record/ }).click();
+  const salaryDialog = page.getByRole('dialog', { name: 'New Salary Record' });
+  await salaryDialog.getByLabel('Effective Date').fill('2026-07-01');
+  await salaryDialog.getByLabel('Amount').fill('111222');
+  await salaryDialog.getByLabel('Currency').fill('USD');
+  await salaryDialog.getByRole('button', { name: 'Save' }).click();
+  check('admin adds a salary record', await until(async () => (await employee('E1')).records.salary.length === 2));
+  await page.screenshot({ path: `${shots}/hr-drawer-salary.png` });
+  await page.locator('.dx-tabs').getByRole('button', { name: /Performance/ }).click();
+  check('admin sees evaluations', await page.getByText('secret review text').isVisible());
+
+  await page.locator('.dx-tabs').getByRole('button', { name: /Attendance/ }).click();
+  await page.getByRole('button', { name: /Apply Leave/ }).click();
+  const leaveDialog = page.getByRole('dialog', { name: 'Request Leave' });
+  await leaveDialog.getByLabel('Start Date').fill('2026-03-02');
+  await leaveDialog.getByLabel('End Date').fill('2026-03-03');
+  await leaveDialog.getByRole('button', { name: 'Submit' }).click();
+  check('leave added from the drawer', await until(async () => (await employee('E1')).records.leave.length === 1));
+  await page.getByRole('button', { name: /Report OT/ }).click();
+  const otDialog = page.getByRole('dialog', { name: 'Report Overtime' });
+  await otDialog.getByLabel('Date').fill('2026-03-07');
+  await otDialog.getByRole('button', { name: 'Submit' }).click();
+  check('overtime added from the drawer', await until(async () => (await employee('E1')).records.overtime.length === 1));
+  await page.getByRole('button', { name: 'Close employee detail' }).click();
+
+  await page.getByRole('link', { name: 'Attendance' }).click();
+  await page.getByText('Daily register').waitFor();
+  await page.getByLabel('Pick month').fill('2026-03');
+  await page.getByRole('button', { name: 'Edit attendance' }).click();
+  await page.getByRole('button', { name: 'Wang Wu, 2026-03-04: x. Cycle attendance' }).click();
+  check('attendance cell saves annual leave', await until(async () => (await employee('E3')).records.leave.some((l) => l.startDate === '2026-03-04' && l.type === 'Annual')));
+  check('attendance shows leave codes', (await page.locator('.att-board .att-cell.is-al').count()) >= 5);
+  await page.screenshot({ path: `${shots}/hr-attendance.png` });
+
+  await page.getByRole('link', { name: 'Yearly' }).click();
+  await page.getByText('Yearly Summary (2026)').waitFor();
+  await page.screenshot({ path: `${shots}/hr-yearly.png`, fullPage: true });
+  check('yearly record shows the year', true);
+
+  await page.getByRole('link', { name: 'Payroll' }).click();
+  await page.getByRole('heading', { name: 'Payroll sheet', exact: true }).waitFor();
+  await page.getByLabel('Pick month').fill('2026-03');
+  await page.getByText('98,765.00').first().waitFor();
+  check('admin sees payroll', true);
+  await page.screenshot({ path: `${shots}/hr-payroll.png`, fullPage: true });
+
+  // Contract: a Word template with placeholders, filled for Zhang San.
+  const PizZip = (await import('../packages/web/node_modules/pizzip/js/index.js')).default;
+  const zip = new PizZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{name} {position} {salary} {currency}</w:t></w:r></w:p></w:body></w:document>');
+  const templatePath = resolve(shots, 'contract-local.docx');
+  writeFileSync(templatePath, zip.generate({ type: 'nodebuffer' }));
+  await page.getByRole('link', { name: 'Contracts' }).click();
+  await page.getByText('Select Contract Template').waitFor();
+  await page.locator('input[type=file][accept=".docx"]').setInputFiles(templatePath);
+  await page.getByRole('button', { name: 'Save this template for everyone' }).click();
+  await page.getByText('Template contract-local.docx saved for everyone.').waitFor();
+  check('template stored on the server', JSON.parse((await api(tokens.member, '/api/contract-templates')).text).templates.length === 1);
+  await page.getByLabel('WebDAV contract template').selectOption({ label: 'contract-local.docx' });
+  await page.getByLabel('Contract employee').selectOption('E1');
+  await page.getByLabel('Start Date').fill('2026-01-01');
+  await page.getByLabel('End Date').fill('2026-12-31');
+  check('admin salary is auto-filled', (await page.getByLabel(/Basic Salary/).inputValue()) === '98765');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Generate Contract' }).click()]);
+  const docPath = resolve(shots, 'contract-out.docx');
+  await download.saveAs(docPath);
+  const xml = new PizZip(readFileSync(docPath)).file('word/document.xml').asText();
+  check('contract .docx is filled', xml.includes('Zhang San Supervisor 98,765 USD'), xml.slice(-160));
+
+  await page.goto(base + '/hr-calendar');
+  await page.getByText('Calendar Settings').waitFor();
+  await page.getByRole('button', { name: /2025 CN/ }).click();
+  check('CN preset imported', await until(async () => JSON.parse((await api(tokens.member, '/api/hr/calendar')).text).holidays.length >= 7));
+  check('no console errors (HR admin)', problems.length === 0, problems.join(' | ').slice(0, 300));
   await context.close();
 }
 
@@ -300,24 +371,32 @@ const until = async (fn, timeout = 12000) => {
 {
   const { page, problems, context } = await open('member');
   await page.goto(base + '/directory/E1');
-  await page.getByRole('dialog').waitFor();
-  const tabs = await page.locator('.nbw-tabs button').allInnerTexts();
-  check('member has no Salary or Evaluations tab', !tabs.some((t) => /salary|evaluation/i.test(t)) && tabs.length === 4, tabs.join(','));
+  await page.getByText('Employee dossier').waitFor();
+  const tabs = await page.locator('.dx-tabs button').allInnerTexts();
+  check('member has no Salary or Performance tab', !tabs.some((t) => /salary|performance/i.test(t)) && tabs.length === 4, tabs.join(','));
+  check('member cannot delete employees', (await page.getByText('Delete record').count()) === 0);
+  await page.getByRole('button', { name: /Edit profile/ }).click();
   await page.getByLabel('Phone').fill('+65 9999');
-  await page.getByRole('button', { name: 'Save changes' }).click();
-  await page.waitForFunction(async () => (await (await fetch('/api/employees/E1')).json()).employee.phone === '+65 9999');
-  check('member can edit other fields', true);
-  await page.getByRole('button', { name: 'Remarks' }).click();
-  check('member sees remarks', (await page.getByLabel('Remark').first().inputValue()).includes('yard team'));
+  await page.getByRole('button', { name: /^Save$/ }).click();
+  check('member can edit other fields', await until(async () => JSON.parse((await api(tokens.member, '/api/employees/E1')).text).employee.phone === '+65 9999'));
+  check('member sees remarks', await page.getByText('Joined from the yard team').isVisible());
+  check('no Payroll link for members', (await page.getByRole('link', { name: 'Payroll' }).count()) === 0);
   const html = await page.content();
-  check('no salary figure or review text in the member page', !html.includes('98765') && !html.includes('111222') && !html.includes('secret review text'));
-  await page.screenshot({ path: `${shots}/directory-member.png` });
+  check('no salary figure or review text in the member page', !html.includes('98765') && !html.includes('98,765') && !html.includes('111222') && !html.includes('secret review text'));
+  await page.screenshot({ path: `${shots}/hr-drawer-member.png` });
+  await page.goto(base + '/payroll');
+  await page.waitForURL('**/directory');
+  check('payroll page sends members back to the directory', true);
+  check('payroll API refuses members', (await api(tokens.member, '/api/payroll?month=2026-03')).status === 403);
+  await page.goto(base + '/contracts');
+  await page.getByLabel('Contract employee').selectOption('E1');
+  check('member gets no salary auto-fill', (await page.getByLabel(/Basic Salary/).inputValue()) === '');
   await page.goto(base + '/activity');
   await page.getByText('Updated').first().waitFor();
   const activity = await page.locator('.activity-page').innerText();
   check('member sees activity without salary entries', activity.includes('Updated Zhang San') && !/salary/i.test(activity) && !activity.includes('111222'));
   await page.screenshot({ path: `${shots}/activity-member.png` });
-  check('no console errors (member)', problems.length === 0, problems.join(' | ').slice(0, 300));
+  check('no console errors (member)', problems.filter((m) => !m.includes('403')).length === 0, problems.join(' | ').slice(0, 300));
   await context.close();
 }
 

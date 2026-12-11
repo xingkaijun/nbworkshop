@@ -9,10 +9,15 @@
 |---|---|
 | Board | 排期甘特、人员时间线、花名册,支持撤销、冲突检测、导出 |
 | Ships | 在页面里录入项目、船号和四个里程碑(开工、进坞、出坞、交船),也可从 Excel 粘贴 |
-| Directory | 员工列表和详情:资料、项目经历、备注;管理员另有薪资和评估 |
+| Directory | 员工卡片、项目统计和提醒;点卡片打开员工抽屉:资料、合同、请假/加班、项目经历、备注、简历;管理员另有薪资和评估。Alumni(离职)在 /alumni |
+| Attendance | 月度考勤表(点格子切换 AL/CL/SL),导出 CSV,A3 横向打印;节假日和补班日在 /hr-calendar |
+| Yearly | 个人年历(12 个月、请假和加班),A4 打印 |
+| Contracts | 用 Word 模板({占位符})生成合同 .docx;模板可存到服务器共用 |
+| Payroll | 月度工资表(仅管理员,服务器计算),A3 打印 |
 | Activity | 谁在什么时候改了什么(薪资、评估只记“有改动”,不记数值) |
 
-还没搬过来:考勤、年度记录、工资表、合同生成(第 2 期),到期提醒等(第 3 期)。迁移完成前不要下线 HR2。
+第 2 期(人事)的页面从 HR2 移植,外观与 HR2 一致:HR2 的样式表(Tailwind + index.css + theme.css)原样放在
+`packages/web/src/hr/styles`,构建时限定在 `.hr2` 之下,不影响其他页面。到期提醒等在第 3 期。迁移验收完成前不要下线 HR2。
 
 ## 两级权限
 
@@ -31,7 +36,7 @@ e2e/              真实服务 + 假 Auth 的浏览器端到端检查
 deploy/           环境变量、systemd、nginx 示例
 ```
 
-数据按表存放(employees、projects、ships、assignments、audit_log 等)。员工按行带版本号,同时编辑会提示冲突;看板按整体版本号保存,冲突时让你选保留哪一边。
+数据按表存放(employees、employee_records、employee_admin_records、holidays、working_days、hr_files、projects、ships、assignments、audit_log 等)。员工按行带版本号,同时编辑会提示冲突;看板按整体版本号保存,冲突时让你选保留哪一边。
 
 ## 开发
 

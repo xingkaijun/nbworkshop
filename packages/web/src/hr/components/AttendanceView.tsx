@@ -452,7 +452,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
           </div>
 
           <div className="hidden print:flex justify-center mt-8 pt-2 text-[10px] text-gray-400 tracking-wider">
-            PG NB Workshop · HR
+            PG HR workspace
           </div>
         </div>
       </div>

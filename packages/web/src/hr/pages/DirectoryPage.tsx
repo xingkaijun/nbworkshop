@@ -369,7 +369,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
               <button onClick={() => window.print()} className="hr-btn ghost">
                 <Printer /> Print
               </button>
-              <select aria-label="Department" className="nbins-select hr-dept" value={department} onChange={(e) => setDepartment(e.target.value)}>
+              <select aria-label="Department" className="nbins-select hr-dept" style={{ width: "auto", minHeight: 40, height: 40, borderRadius: 999, padding: "0 14px" }} value={department} onChange={(e) => setDepartment(e.target.value)}>
                 <option value="all">All departments</option>
                 {departments.map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
