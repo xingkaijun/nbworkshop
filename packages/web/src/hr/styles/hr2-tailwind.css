@@ -1,0 +1,4 @@
+/* Copied verbatim from xingkaijun/HR2@e530362 (tailwind.css). Scoped under .hr2 at build time by postcss.config.js. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

@@ -3,13 +3,24 @@ import { extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { Hono, type Context } from 'hono';
-import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, ValidationError, type RecordKind } from '@nbw/shared';
+import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, isValidMonth, MAX_RESUME_BYTES, MAX_TEMPLATE_BYTES, ValidationError, type RecordKind } from '@nbw/shared';
 import { listAudit, type Principal } from './audit';
 import { createAuthenticator, type Authenticator } from './auth';
 import { readBoard, writeBoard } from './board';
 import { inside, type Config } from './config';
 import { openDb, type Db } from './db';
-import { createEmployee, getEmployee, listEmployees, readAllRecords, replaceRecords, updateEmployee } from './employees';
+import {
+  createEmployee,
+  deleteEmployee,
+  getEmployee,
+  listEmployees,
+  readAllAdminRecords,
+  readAllMemberRecords,
+  readAllRecords,
+  replaceRecords,
+  updateEmployee,
+} from './employees';
+import { computePayroll, deleteTemplate, insertFile, listFiles, readCalendar, readFile, resumeHref, writeCalendar } from './hr';
 import { HttpProblem } from './errors';
 import { readParticulars, writeParticulars } from './particulars';
 
@@ -44,11 +55,12 @@ export function csp(config: Config): string {
   ].join('; ');
 }
 
-async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
-  if (c.req.header('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new HttpProblem(415, 'json_required');
-  if (Number(c.req.header('content-length')) > max) throw new HttpProblem(413, 'body_too_large');
+/** Reads the request body of type `type`, refusing more than `max` bytes (by header and while streaming). */
+async function readBody(c: Context, type: string, max: number, errors: { type: string; tooLarge: string; empty: string }): Promise<Buffer> {
+  if (c.req.header('content-type')?.split(';')[0].trim().toLowerCase() !== type) throw new HttpProblem(415, errors.type);
+  if (Number(c.req.header('content-length')) > max) throw new HttpProblem(413, errors.tooLarge);
   const body = c.req.raw.body;
-  if (!body) throw new HttpProblem(400, 'invalid_json');
+  if (!body) throw new HttpProblem(400, errors.empty);
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -58,16 +70,31 @@ async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
     size += value.length;
     if (size > max) {
       await reader.cancel();
-      throw new HttpProblem(413, 'body_too_large');
+      throw new HttpProblem(413, errors.tooLarge);
     }
     chunks.push(value);
   }
+  return Buffer.concat(chunks, size);
+}
+
+async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
+  const bytes = await readBody(c, 'application/json', max, { type: 'json_required', tooLarge: 'body_too_large', empty: 'invalid_json' });
   try {
-    return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+    return JSON.parse(bytes.toString('utf8'));
   } catch {
     throw new HttpProblem(400, 'invalid_json');
   }
 }
+
+/** Reads a raw file upload (application/octet-stream) of at most `max` bytes. */
+async function readBytes(c: Context, max: number): Promise<Uint8Array> {
+  return new Uint8Array(await readBody(c, 'application/octet-stream', max, { type: 'binary_required', tooLarge: 'file_too_large', empty: 'empty_file' }));
+}
+
+const download = (name: string, type: string, data: Uint8Array) =>
+  new Response(Buffer.from(data), {
+    headers: { 'Content-Type': type, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` },
+  });
 
 const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -182,6 +209,92 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     const body = asObject(await readJson(c));
     const result = replaceRecords(db, user, c.req.param('id'), kind as RecordKind, body.version, body.records);
     return c.json({ ...result, records: readAllRecords(db, user, c.req.param('id')) });
+  });
+
+  app.delete('/api/employees/:id', (c) => {
+    const user = c.get('user');
+    // Deleting also removes salary and evaluations, so only an admin may do it.
+    if (!can(user.role, 'employee.delete')) throw new HttpProblem(403, 'admin_required');
+    deleteEmployee(db, user, c.req.param('id'), Number(c.req.query('version')));
+    return c.json({ ok: true });
+  });
+
+  // ---- HR phase 2: bulk records, holiday calendar, payroll, résumés and contract templates
+  app.get('/api/hr/records', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    // Member kinds only (contracts, leave, overtime, project history, remarks); never reads the admin table.
+    return c.json({ records: readAllMemberRecords(db) });
+  });
+
+  app.get('/api/hr/admin-records', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'salary.read') || !can(user.role, 'evaluation.read')) throw new HttpProblem(403, 'admin_required');
+    return c.json({ records: readAllAdminRecords(db) });
+  });
+
+  app.get('/api/hr/calendar', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    return c.json(readCalendar(db));
+  });
+
+  app.put('/api/hr/calendar', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const body = asObject(await readJson(c, 1024 * 1024));
+    return c.json(writeCalendar(db, user, body.revision, body));
+  });
+
+  app.get('/api/payroll', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'payroll.read')) throw new HttpProblem(403, 'admin_required');
+    const month = c.req.query('month');
+    if (!isValidMonth(month)) throw new HttpProblem(400, 'invalid_month');
+    return c.json({ month, rows: computePayroll(db, month) });
+  });
+
+  app.get('/api/employees/:id/files', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    const employee = getEmployee(db, c.req.param('id'));
+    return c.json({ files: listFiles(db, 'resume', employee.id).map((f) => ({ ...f, url: resumeHref(employee.id, f.id) })) });
+  });
+
+  app.post('/api/employees/:id/files', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const employee = getEmployee(db, c.req.param('id'));
+    const file = insertFile(db, user, 'resume', c.req.query('name') ?? '', await readBytes(c, MAX_RESUME_BYTES), employee.id);
+    return c.json({ file: { ...file, url: resumeHref(employee.id, file.id) } }, 201);
+  });
+
+  app.get('/api/employees/:id/files/:fileId', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    const { file, data } = readFile(db, 'resume', c.req.param('fileId'), c.req.param('id'));
+    return download(file.name, file.contentType, data);
+  });
+
+  app.get('/api/contract-templates', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    return c.json({ templates: listFiles(db, 'template') });
+  });
+
+  app.post('/api/contract-templates', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const file = insertFile(db, user, 'template', c.req.query('name') ?? '', await readBytes(c, MAX_TEMPLATE_BYTES));
+    return c.json({ template: file }, 201);
+  });
+
+  app.get('/api/contract-templates/:id', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    const { file, data } = readFile(db, 'template', c.req.param('id'));
+    return download(file.name, file.contentType, data);
+  });
+
+  app.delete('/api/contract-templates/:id', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    deleteTemplate(db, user, c.req.param('id'));
+    return c.json({ ok: true });
   });
 
   // ---- board

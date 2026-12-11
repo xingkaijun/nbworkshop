@@ -33,8 +33,9 @@ pnpm build
 先停 HR2 的写入,避免迁移后又有新改动。以下命令在服务器上用 nbworkshop 用户执行,`NBW_DATA_DIR=/var/lib/nbworkshop`。
 
 ```bash
-# 员工(含薪资、评估)、节假日、补班日。直接读 HR2 的数据库文件,员工 id 原样保留。
-node packages/api/dist/cli.mjs import-hr2 /var/lib/hr2/hr2.sqlite
+# 员工(含合同、请假、加班、项目经历、备注、薪资、评估)、节假日、补班日。直接读 HR2 的数据库文件,员工 id 原样保留。
+# --files:HR2 WebDAV 文件夹的一份拷贝(可选),用来带过来简历文件和 cont*.docx 合同模板。
+node packages/api/dist/cli.mjs import-hr2 /var/lib/hr2/hr2.sqlite --files /var/lib/nbworkshop/hr2-webdav
 
 # 旧调配台:在旧站点点 Export JSON backup,把文件传上来
 node packages/api/dist/cli.mjs import-board board-backup.json
@@ -42,7 +43,8 @@ node packages/api/dist/cli.mjs import-board board-backup.json
 node packages/api/dist/cli.mjs check
 ```
 
-- `import-hr2` 遇到任何一条不合法的记录会整体中止并列出原因,不会导入一半。库里已有员工时需要加 `--force`。
+- `import-hr2` 遇到任何一条不合法的记录(员工、子记录、节假日、简历或模板文件)会整体中止并列出原因,不会导入一半。库里已有员工时需要加 `--force`。
+- 带 `--files` 时:员工的简历链接指向的文件如果在文件夹里,会存进 NB Workshop,链接改为站内地址;找不到的会在输出里列出,链接保持原样。文件夹里以 `cont` 开头的 `.docx` 会存为合同模板。不带 `--files` 时简历链接原样保留(仍指向 WebDAV)。
 - HR2 的 WebDAV 加密备份(`employees.json` 加密版)不能直接导入;请用 HR2 的数据库文件,或先在 HR2 里导出未加密的 JSON。
 - `import-board` 会把旧人员按 `hrEmployeeId`、再按姓名对应到员工;对不上的人员,其排期会被跳过并在命令输出里列出。补录员工后可以再导入一次。
 - 旧看板导出后,导入到现在的看板会**整体替换**看板内容。
@@ -66,6 +68,8 @@ node packages/api/dist/cli.mjs backup /var/backups/nbworkshop
 
 用 systemd timer 每天跑一次,再同步到异机。备份文件里含薪资,按同样的保密要求处理。
 
-## 5. 暂时不能在 NB Workshop 里做的事
+## 5. 第 2 期(人事)
 
-合同、请假、加班记录目前只能查看(服务器会拒绝修改),考勤、年度记录、工资表和合同生成还在 HR2。
+Directory(卡片 + 员工抽屉)、Attendance(考勤表)、Yearly(年历)、Contracts(合同生成)、Payroll(工资表,仅管理员)、节假日日历都已在 NB Workshop 里,
+做法与 HR2 相同。合同、请假、加班可以修改,服务器按 HR2 的规则检查(不能超出在职期间、已批准请假不能重叠、每天加班不超过 1 天)。
+工资表在服务器上计算,接口只对管理员开放。HR2 的 WebDAV 同步/备份和浏览器端加密不再需要(数据在服务器上,用第 4 节的备份)。

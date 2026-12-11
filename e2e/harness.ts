@@ -23,17 +23,24 @@ const person = (id: string, fullName: string, department: string, status = 'Acti
 const hr2 = {
   employees: [
     person('E1', 'Zhang San', 'Machinery', 'Active', {
+      projectId: 'H1024',
       salaryHistory: [{ id: 's1', effectiveDate: '2024-01-01', amount: 98765, currency: 'USD', changeReason: 'start' }],
       evaluations: [{ id: 'v1', year: 2025, score: 91, comments: 'secret review text', evaluator: 'HR' }],
       remarks: [{ id: 'r1', date: '2025-01-01', content: 'Joined from the yard team' }],
       contracts: [{ id: 'c1', startDate: '2024-01-01', endDate: '2026-12-31', type: 'Fixed term' }],
     }),
-    person('E2', 'Li Si', 'Hull'),
-    person('E3', 'Wang Wu', 'Electric'),
+    person('E2', 'Li Si', 'Hull', 'Active', {
+      projectId: 'H2747',
+      salaryHistory: [{ id: 's2', effectiveDate: '2024-01-01', amount: 21750, currency: 'RMB', changeReason: 'start' }],
+      leaves: [{ id: 'l1', type: 'Annual', startDate: '2026-03-10', endDate: '2026-03-12', days: 3, status: 'Approved' }],
+      overtime: [{ id: 'o1', date: '2026-03-14', days: 1, reason: 'Sea trial', status: 'Approved' }],
+      contracts: [{ id: 'c2', startDate: '2024-01-01', endDate: '2026-01-31', type: 'Local' }],
+    }),
+    person('E3', 'Wang Wu', 'Electric', 'Active', { projectId: 'H2747' }),
     person('E4', 'Zhao Liu', 'Coating', 'Resigned'),
   ],
-  holidays: [],
-  workingDays: [],
+  holidays: [{ id: 'cn-2026-sf', startDate: '2026-02-15', endDate: '2026-02-23', name: 'Spring Festival (春节)' }],
+  workingDays: [{ id: 'cn-2026-wd2', date: '2026-02-14', name: 'Spring Festival Makeup' }],
 };
 
 const keys = createServer((_, res) => res.end(JSON.stringify(signer.jwks())));

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type AuditRow } from '../api'
+import { PageMeta } from '../components/PageMeta'
 
 const PAGE = 100
 
@@ -10,6 +11,8 @@ const ENTITY_LABELS: Record<string, string> = {
   assignment: 'Assignment',
   fleet: 'Fleet (Manager & DPA)',
   board: 'Board',
+  calendar: 'Holiday calendar',
+  template: 'Contract template',
   import: 'Import',
 }
 
@@ -67,13 +70,14 @@ export default function ActivityPage() {
           <h1>Recent <em>activity</em></h1>
           <p>Every change to employees, ships and assignments, with the person who made it.</p>
         </div>
+        <PageMeta />
       </header>
       <section className="people-toolbar">
         <label className="compact-field">
           <span>Show</span>
           <select value={entity} onChange={(e) => setEntity(e.target.value)}>
             <option value="">Everything</option>
-            {['employee', 'assignment', 'ship', 'project', 'fleet', 'import'].map((key) => <option key={key} value={key}>{ENTITY_LABELS[key]}</option>)}
+            {['employee', 'assignment', 'ship', 'project', 'fleet', 'calendar', 'template', 'import'].map((key) => <option key={key} value={key}>{ENTITY_LABELS[key]}</option>)}
           </select>
         </label>
       </section>

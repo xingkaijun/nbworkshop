@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EmployeeRow, ShipParticulars } from '@nbw/shared'
+import type { ShipParticulars } from '@nbw/shared'
 
 // 使用 vi.hoisted 提前初始化 mock 对象，确保 vi.mock 工厂提升后可安全访问
 const { mockPut, mockClearSnapshots, mockSession, mockState, mockApi } = vi.hoisted(() => ({
@@ -70,38 +70,10 @@ vi.mock('../api', () => ({
   api: mockApi,
 }))
 
-import { EmployeeDialog } from '../components/EmployeeDialog'
 import { Layout } from '../components/Layout'
 import ActivityPage from '../pages/ActivityPage'
 import ShipParticularsPage from '../pages/ShipParticularsPage'
 import ShipsPage from '../pages/ShipsPage'
-
-const baseEmployee = (overrides: Partial<EmployeeRow> = {}): EmployeeRow => ({
-  id: 'e1',
-  version: 1,
-  updatedAt: '2026-06-01T08:00:00.000Z',
-  updatedBy: 'u1',
-  fullName: 'Zhang San',
-  department: 'Hull',
-  position: 'Supervisor',
-  status: 'Active',
-  annualLeaveEntitlement: 12,
-  projectId: 'p1',
-  joiningDate: '2024-01-01',
-  resignationDate: '',
-  phone: '13800000000',
-  email: 'zs@example.com',
-  personalEmail: '',
-  birthday: '1990-01-01',
-  address: '',
-  doorCardNumber: '',
-  idNumber: '',
-  passport: '',
-  photoUrl: '',
-  resumeUrl: '',
-  employmentBreaks: [],
-  ...overrides,
-})
 
 const makeSheet = (shipId: string, shipName: string, version = 1): ShipParticulars => ({
   shipId,
@@ -124,85 +96,6 @@ describe('forms & pages fixes', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
-  })
-
-  it('validates empty annual leave entitlement and blocks submit', async () => {
-    const onClose = vi.fn()
-    render(<EmployeeDialog employeeId={null} onClose={onClose} />)
-
-    const leaveInput = screen.getByLabelText('Annual leave (days)') as HTMLInputElement
-    fireEvent.change(leaveInput, { target: { value: '' } })
-    expect(leaveInput.value).toBe('')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add employee' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Please enter annual leave entitlement (0–366).')
-    expect(mockApi.createEmployee).not.toHaveBeenCalled()
-    expect(onClose).not.toHaveBeenCalled()
-  })
-
-  it('filters resumeUrl protocol and only renders Open link for http/https', () => {
-    render(<EmployeeDialog employeeId={null} onClose={vi.fn()} />)
-    const resumeInput = screen.getByLabelText('Résumé URL')
-
-    fireEvent.change(resumeInput, { target: { value: 'javascript:alert(1)' } })
-    expect(screen.queryByRole('link', { name: 'Open' })).not.toBeInTheDocument()
-
-    fireEvent.change(resumeInput, { target: { value: '  https://example.com/cv.pdf  ' } })
-    const link = screen.getByRole('link', { name: 'Open' })
-    expect(link).toHaveAttribute('href', 'https://example.com/cv.pdf')
-    expect(link).toHaveAttribute('target', '_blank')
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
-  })
-
-  it('preserves unsaved profile edits when saving child records and confirms before discarding on tab switch or close', async () => {
-    const emp = baseEmployee()
-    mockApi.employee.mockResolvedValue({ employee: emp, records: { projectHistory: [] } })
-    const updatedEmp = baseEmployee({ version: 2, updatedAt: '2026-06-02T09:00:00.000Z' })
-    mockApi.replaceRecords.mockResolvedValue({
-      employee: updatedEmp,
-      records: { projectHistory: [{ id: 'ph1', projectId: 'VLEC', startDate: '2026-06-01', endDate: '', notes: '' }] },
-    })
-
-    const confirmSpy = vi.spyOn(window, 'confirm')
-    const onClose = vi.fn()
-    render(<EmployeeDialog employeeId="e1" onClose={onClose} />)
-
-    const nameInput = (await screen.findByLabelText('Full name')) as HTMLInputElement
-    fireEvent.change(nameInput, { target: { value: 'Zhang San Edited' } })
-
-    // 有未保存资料改动时切页签，用户取消则留在 Profile
-    confirmSpy.mockReturnValueOnce(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Project history' }))
-    expect(confirmSpy).toHaveBeenCalledWith('Discard unsaved changes?')
-    expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Zhang San Edited')
-
-    // 确认放弃后切到 Project history 并重置 Profile 改动
-    confirmSpy.mockReturnValueOnce(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Project history' }))
-    expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
-
-    // 新增未保存子记录后尝试按 Escape 关闭应弹出提醒
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    confirmSpy.mockReturnValueOnce(false)
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(confirmSpy).toHaveBeenLastCalledWith('Discard unsaved changes?')
-    expect(onClose).not.toHaveBeenCalled()
-
-    // 保存子记录后等待 Save 按钮恢复禁用（表示保存完成且脏状态已清除）
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(mockApi.replaceRecords).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
-
-    fireEvent.click(screen.getByRole('button', { name: 'Profile' }))
-    expect(confirmSpy).toHaveBeenCalledTimes(3)
-    expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe('Zhang San')
-    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Unsaved Draft' } })
-
-    // 确认关闭
-    confirmSpy.mockReturnValueOnce(true)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0])
-    expect(confirmSpy).toHaveBeenCalledTimes(4)
-    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('clears previous ship sheet and draft immediately when switching ship routes', async () => {
@@ -255,7 +148,7 @@ describe('forms & pages fixes', () => {
 
     const select = screen.getByRole('combobox')
     const optionTexts = Array.from(select.querySelectorAll('option')).map((o) => o.textContent)
-    expect(optionTexts).toEqual(['Everything', 'Employee', 'Assignment', 'Ship', 'Project', 'Fleet (Manager & DPA)', 'Import'])
+    expect(optionTexts).toEqual(['Everything', 'Employee', 'Assignment', 'Ship', 'Project', 'Fleet (Manager & DPA)', 'Holiday calendar', 'Contract template', 'Import'])
 
     // 切换筛选条件会中止首次未完成请求，且忽略 AbortError 不展示错误横幅
     fireEvent.change(select, { target: { value: 'fleet' } })

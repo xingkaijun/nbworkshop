@@ -110,11 +110,25 @@ describe('employees', () => {
     expect(r.body.employee.id).toMatch(/^emp-/);
     expect((await h.call(member, '/api/employees', { method: 'POST', body: { employee: { fullName: '' } } })).status).toBe(422);
   });
-  it('keeps leave, overtime and contract read-only until the attendance module ships', async () => {
-    const { employee } = (await h.call(admin, '/api/employees/E1')).body;
-    const r = await h.call(admin, '/api/employees/E1/records/leave', { method: 'PUT', body: { version: employee.version, records: [] } });
-    expect(r.body.code).toBe('kind_not_editable_yet');
+  it('lets members edit leave, overtime and contracts under the attendance rules', async () => {
+    const { employee, records } = (await h.call(member, '/api/employees/E1')).body;
+    const overlap = [...records.leave, { id: 'l2', type: 'Sick', startDate: '2025-02-03', endDate: '2025-02-03', days: 1, status: 'Approved' }];
+    expect((await h.call(member, '/api/employees/E1/records/leave', { method: 'PUT', body: { version: employee.version, records: overlap } })).body.code).toBe('approved_leave_overlap');
+    const early = [{ id: 'l3', type: 'Annual', startDate: '2023-06-01', endDate: '2023-06-01', days: 1, status: 'Approved' }];
+    expect((await h.call(member, '/api/employees/E1/records/leave', { method: 'PUT', body: { version: employee.version, records: early } })).body.code).toBe('attendance_outside_employment');
+    const ok = await h.call(member, '/api/employees/E1/records/overtime', { method: 'PUT', body: { version: employee.version, records: [{ id: 'o1', date: '2025-03-01', days: 0.5, reason: 'Sea trial', status: 'Approved' }] } });
+    expect(ok.status).toBe(200);
+    expect(ok.body.records.overtime).toHaveLength(1);
+    expect(ok.body.records).not.toHaveProperty('salary');
+    const after = (await h.call(member, '/api/employees/E1')).body;
+    const contract = await h.call(member, '/api/employees/E1/records/contract', { method: 'PUT', body: { version: after.employee.version, records: [...after.records.contract, { id: 'c2', startDate: '2027-01-01', endDate: '2027-12-31', type: 'Local', documentUrl: '' }] } });
+    expect(contract.status).toBe(200);
     expect((await h.call(admin, '/api/employees/E1/records/nonsense', { method: 'PUT', body: { version: 1, records: [] } })).status).toBe(404);
+  });
+  it('refuses moving the joining date past leave on file', async () => {
+    const { employee } = (await h.call(member, '/api/employees/E1')).body;
+    const r = await h.call(member, '/api/employees/E1', { method: 'PUT', body: { version: employee.version, employee: { ...employee, joiningDate: '2025-02-02' } } });
+    expect(r.body.code).toBe('attendance_outside_employment');
   });
 });
 

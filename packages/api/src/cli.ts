@@ -14,7 +14,10 @@ const usage = `nbworkshop CLI (set NBW_DATA_DIR)
   init                         create the database and apply migrations
   check                        integrity check and row counts
   backup [dir]                 consistent copy of the database (default: <data>/backups)
-  import-hr2 <file> [--force]  import HR2 employees from a JSON backup or hr2.sqlite
+  import-hr2 <file> [--force] [--files <folder>]
+                               import HR2 employees (with contracts, leave, overtime, project history, remarks,
+                               salary, evaluations), holidays and make-up days from a JSON backup or hr2.sqlite;
+                               --files: a copy of HR2's WebDAV folder, to bring over résumés and cont*.docx templates
   import-board <file>          replace the board with an export of the old standalone board
   import-particulars <file> [--overwrite]
                                fill ship particulars from JSON, matched by hull no. (see data/)`;
@@ -45,8 +48,12 @@ try {
       break;
     }
     case 'import-hr2': {
-      if (!args[0]) throw new Error('Usage: import-hr2 <file> [--force]');
-      console.log(importHr2(db, loadHr2Source(resolve(args[0])), { force: args.includes('--force') }));
+      if (!args[0]) throw new Error('Usage: import-hr2 <file> [--force] [--files <folder>]');
+      const at = args.indexOf('--files');
+      if (at >= 0 && !args[at + 1]) throw new Error('--files needs a folder.');
+      const report = importHr2(db, loadHr2Source(resolve(args[0])), { force: args.includes('--force'), filesDir: at >= 0 ? resolve(args[at + 1]) : undefined });
+      console.log({ ...report, missingResumes: report.missingResumes.length });
+      if (report.missingResumes.length) console.warn('Résumé files not found in the folder (links kept as they were): ' + report.missingResumes.join(', '));
       break;
     }
     case 'import-board': {
