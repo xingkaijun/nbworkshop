@@ -1,0 +1,76 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, type AuditRow } from '../api'
+
+const PAGE = 100
+
+const ENTITY_LABELS: Record<string, string> = { employee: 'Employee', project: 'Project', ship: 'Ship', assignment: 'Assignment', board: 'Board', import: 'Import' }
+
+/** Who changed what, newest first. Salary and evaluation entries are only returned to administrators, and never contain amounts. */
+export default function ActivityPage() {
+  const [entries, setEntries] = useState<AuditRow[]>([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [done, setDone] = useState(false)
+  const [entity, setEntity] = useState('')
+
+  const load = useCallback(async (before?: number, replace = false) => {
+    setLoading(true)
+    try {
+      const rows = await api.audit({ limit: PAGE, before, entity: entity || undefined })
+      setEntries((prev) => (replace ? rows : [...prev, ...rows]))
+      setDone(rows.length < PAGE)
+      setError('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load the change log.')
+    } finally {
+      setLoading(false)
+    }
+  }, [entity])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load(undefined, true)
+  }, [load])
+
+  return (
+    <div className="page activity-page">
+      <header className="page-heading">
+        <div>
+          <span className="board-eyebrow">Change log</span>
+          <h1>Recent <em>activity</em></h1>
+          <p>Every change to employees, ships and assignments, with the person who made it.</p>
+        </div>
+      </header>
+      <section className="people-toolbar">
+        <label className="compact-field">
+          <span>Show</span>
+          <select value={entity} onChange={(e) => setEntity(e.target.value)}>
+            <option value="">Everything</option>
+            {['employee', 'assignment', 'ship', 'project'].map((key) => <option key={key} value={key}>{ENTITY_LABELS[key]}</option>)}
+          </select>
+        </label>
+      </section>
+      {error && <div className="board-alert is-error" role="alert"><span>{error}</span></div>}
+      <div className="people-table-wrap">
+        <table className="people-table">
+          <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+          <tbody>
+            {entries.map((row) => (
+              <tr key={row.id}>
+                <td className="numeric-cell">{new Date(row.at).toLocaleString('en-GB', { hour12: false })}</td>
+                <td>{row.userName}</td>
+                <td className="note-cell">{row.summary}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!loading && entries.length === 0 && <div className="table-empty">Nothing has been changed yet.</div>}
+      </div>
+      {!done && entries.length > 0 && (
+        <div className="record-actions">
+          <button className="button ghost" type="button" disabled={loading} onClick={() => void load(entries[entries.length - 1].id)}>{loading ? 'Loading…' : 'Load older'}</button>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,20 @@
+node_modules
+dist
+coverage
+*.log
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+!.env.example
+.DS_Store
+.harness
+e2e/.dist
+e2e/.tokens.json
+e2e/.legacy.json
+e2e/.shots
+# Real ship and company data stays off GitHub (public repo). Keep it on the server only.
+data/*
+!data/README.md
+!data/example-particulars.json

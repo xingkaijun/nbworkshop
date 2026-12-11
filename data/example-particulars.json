@@ -1,0 +1,36 @@
+{
+  "source": "Fictional example; replace with your own data on the server.",
+  "fleet": {
+    "values": {
+      "dpaName": "Alex Tan",
+      "dpaTitle": "Marine & Safety Director",
+      "dpaTel": "+00 0000 0000",
+      "dpaEmail": "dpa@example.com",
+      "managementCompany": "Example Ship Management Ltd.",
+      "streetAddress": "1 Example Road, #01-01, Example City 012345",
+      "managerImoNumber": "1234567",
+      "city": "Example City",
+      "postCode": "012345",
+      "country": "Example Country",
+      "contactName": "Sam Lee",
+      "officeTel": "+00 0000 0000"
+    }
+  },
+  "ships": [
+    {
+      "hullNumber": "H9101",
+      "values": {
+        "shipName": "EXAMPLE STAR",
+        "imoNumber": "9074729",
+        "loa": "200",
+        "length": "195.5",
+        "breadth": "32.2",
+        "depth": "18.6",
+        "netTonnage": "18000",
+        "grossTonnage": "45000",
+        "dwtSsw": "50000.5",
+        "classSociety": "ABS"
+      }
+    }
+  ]
+}

@@ -1,0 +1,235 @@
+import { createReadStream, realpathSync, statSync } from 'node:fs';
+import { extname, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import type { IncomingMessage } from 'node:http';
+import { Hono, type Context } from 'hono';
+import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, ValidationError, type RecordKind } from '@nbw/shared';
+import { listAudit, type Principal } from './audit';
+import { createAuthenticator, type Authenticator } from './auth';
+import { readBoard, writeBoard } from './board';
+import { inside, type Config } from './config';
+import { openDb, type Db } from './db';
+import { createEmployee, getEmployee, listEmployees, readAllRecords, replaceRecords, updateEmployee } from './employees';
+import { HttpProblem } from './errors';
+import { readParticulars, writeParticulars } from './particulars';
+
+export const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
+type Env = { Variables: { user: Principal } };
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+export function csp(config: Config): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "form-action 'self' " + new URL(config.logoutUrl).origin,
+  ].join('; ');
+}
+
+async function readJson(c: Context, max = MAX_BODY_BYTES): Promise<unknown> {
+  if (c.req.header('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new HttpProblem(415, 'json_required');
+  if (Number(c.req.header('content-length')) > max) throw new HttpProblem(413, 'body_too_large');
+  const body = c.req.raw.body;
+  if (!body) throw new HttpProblem(400, 'invalid_json');
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      throw new HttpProblem(413, 'body_too_large');
+    }
+    chunks.push(value);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+  } catch {
+    throw new HttpProblem(400, 'invalid_json');
+  }
+}
+
+const asObject = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+function staticResponse(config: Config, method: string, path: string): Response {
+  const isAsset = /^\/assets\/[A-Za-z0-9_.-]+$/.test(path);
+  const isPublic = ['/pg-logo.jpg', '/favicon.ico'].includes(path);
+  // Client-side routes (no file extension) are served index.html so deep links and reloads work.
+  const isRoute = !path.includes('.') && !path.startsWith('/api/');
+  const file = isAsset || isPublic ? path.slice(1) : isRoute || path === '/index.html' ? 'index.html' : '';
+  const type = TYPES[extname(file)];
+  if (!file || !type) throw new HttpProblem(404, 'not_found');
+  let absolute: string;
+  try {
+    absolute = realpathSync(resolve(config.distDir, file));
+    if (!inside(config.distDir, absolute) || !statSync(absolute).isFile()) throw Error();
+  } catch {
+    throw new HttpProblem(404, 'not_found');
+  }
+  const headers = { 'Content-Type': type, ...(isAsset ? { 'Cache-Control': 'private, max-age=31536000, immutable' } : {}) };
+  if (method === 'HEAD') return new Response(null, { headers });
+  return new Response(Readable.toWeb(createReadStream(absolute)) as ReadableStream, { headers });
+}
+
+export interface App {
+  fetch: (request: Request, env?: unknown) => Response | Promise<Response>;
+  db: Db;
+  close(): void;
+}
+
+export function createApp(config: Config, deps: { db?: Db; authenticate?: Authenticator } = {}): App {
+  const db = deps.db ?? openDb(config.dataDir);
+  const authenticate = deps.authenticate ?? createAuthenticator(config);
+  const app = new Hono<Env>();
+
+  const policy = csp(config);
+  // Set after the handler ran, so they also apply to raw Responses (static files) and to error responses.
+  app.use('*', async (c, next) => {
+    await next();
+    const headers = c.res.headers;
+    if (!headers.has('Cache-Control')) headers.set('Cache-Control', 'private, no-store');
+    headers.set('Vary', 'X-Auth-Token');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('Referrer-Policy', 'no-referrer');
+    headers.set('X-Frame-Options', 'DENY');
+    headers.set('Content-Security-Policy', policy);
+  });
+
+  app.get('/health', (c) => c.json({ ok: true }));
+
+  app.use('*', async (c, next) => {
+    if (c.req.path === '/health') return next();
+    const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
+    const tokens = incoming ? incoming.headersDistinct['x-auth-token'] : [c.req.header('x-auth-token')].filter((t): t is string => Boolean(t));
+    const user = await authenticate(tokens);
+    c.set('user', user);
+    if (c.req.path.startsWith('/api/')) {
+      const principal = c.req.header('x-nbw-principal');
+      if (principal !== undefined && principal !== encodeURIComponent(user.id)) throw new HttpProblem(403, 'principal_changed');
+      if (!['GET', 'HEAD'].includes(c.req.method) && c.req.header('origin') !== config.origin) throw new HttpProblem(403, 'origin_required');
+    }
+    await next();
+  });
+
+  app.get('/api/session', (c) => {
+    const user = c.get('user');
+    return c.json({
+      user: { id: user.id, name: user.name, role: user.role },
+      logoutUrl: config.logoutUrl,
+      canSeeSalary: can(user.role, 'salary.read'),
+      canEditParticulars: can(user.role, 'particulars.write'),
+    });
+  });
+
+  // ---- employees
+  app.get('/api/employees', (c) => c.json({ employees: listEmployees(db) }));
+
+  app.post('/api/employees', async (c) => {
+    const employee = createEmployee(db, c.get('user'), asObject(await readJson(c)).employee);
+    return c.json({ employee }, 201);
+  });
+
+  app.get('/api/employees/:id', (c) => {
+    const employee = getEmployee(db, c.req.param('id'));
+    return c.json({ employee, records: readAllRecords(db, c.get('user'), employee.id) });
+  });
+
+  app.put('/api/employees/:id', async (c) => {
+    const body = asObject(await readJson(c));
+    return c.json({ employee: updateEmployee(db, c.get('user'), c.req.param('id'), body.version, body.employee) });
+  });
+
+  app.put('/api/employees/:id/records/:kind', async (c) => {
+    const user = c.get('user');
+    const kind = c.req.param('kind');
+    if (!isRecordKind(kind)) throw new HttpProblem(404, 'unknown_record_kind');
+    // Salary and evaluations: refuse before touching the body or the database.
+    if (isAdminKind(kind) && !can(user.role, kind === 'salary' ? 'salary.write' : 'evaluation.write')) throw new HttpProblem(403, 'admin_required');
+    const body = asObject(await readJson(c));
+    const result = replaceRecords(db, user, c.req.param('id'), kind as RecordKind, body.version, body.records);
+    return c.json({ ...result, records: readAllRecords(db, user, c.req.param('id')) });
+  });
+
+  // ---- board
+  app.get('/api/board', (c) => {
+    const board = readBoard(db);
+    c.header('ETag', board.tag);
+    return c.json(board.data);
+  });
+
+  app.put('/api/board', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'board.write')) throw new HttpProblem(403, 'read_only');
+    if (!c.req.header('if-match')) throw new HttpProblem(428, 'revision_required');
+    const board = writeBoard(db, user, c.req.header('if-match'), await readJson(c));
+    c.header('ETag', board.tag);
+    return c.json(board.data);
+  });
+
+  // ---- ship particulars. The fleet-wide record (Manager & DPA) has its own path; "*fleet*" is not a ship id.
+  app.get('/api/fleet/particulars', (c) => c.json({ particulars: readParticulars(db, FLEET_PARTICULARS_ID) }));
+  app.put('/api/fleet/particulars', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'particulars.write')) throw new HttpProblem(403, 'read_only');
+    const body = asObject(await readJson(c, 1024 * 1024));
+    return c.json({ particulars: writeParticulars(db, user, FLEET_PARTICULARS_ID, body.version, body.particulars) });
+  });
+  const shipParam = (id: string) => {
+    if (id === FLEET_PARTICULARS_ID) throw new HttpProblem(404, 'ship_not_found');
+    return id;
+  };
+  app.get('/api/ships/:id/particulars', (c) => c.json({ particulars: readParticulars(db, shipParam(c.req.param('id'))) }));
+
+  app.put('/api/ships/:id/particulars', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'particulars.write')) throw new HttpProblem(403, 'read_only');
+    const body = asObject(await readJson(c, 1024 * 1024));
+    return c.json({ particulars: writeParticulars(db, user, shipParam(c.req.param('id')), body.version, body.particulars) });
+  });
+
+  // ---- audit
+  app.get('/api/audit', (c) => {
+    const limit = Math.min(Math.max(Number(c.req.query('limit')) || 100, 1), 500);
+    const before = c.req.query('before') ? Number(c.req.query('before')) : undefined;
+    if (before !== undefined && !Number.isSafeInteger(before)) throw new HttpProblem(400, 'invalid_before');
+    return c.json({
+      entries: listAudit(db, c.get('user').role, { limit, before, entity: c.req.query('entity') || undefined, entityId: c.req.query('entityId') || undefined }),
+    });
+  });
+
+  // ---- web app
+  app.all('*', (c) => {
+    if (c.req.path.startsWith('/api/') || !['GET', 'HEAD'].includes(c.req.method)) throw new HttpProblem(404, 'not_found');
+    return staticResponse(config, c.req.method, c.req.path);
+  });
+
+  app.onError((error, c) => {
+    if (error instanceof HttpProblem) return c.json({ error: error.code, code: error.code }, error.status as 400);
+    if (error instanceof ValidationError) return c.json({ error: error.code, code: error.code }, 422);
+    console.error(error);
+    return c.json({ error: 'internal_error', code: 'internal_error' }, 500);
+  });
+
+  return { fetch: app.fetch, db, close: () => db.close() };
+}

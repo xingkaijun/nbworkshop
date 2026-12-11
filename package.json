@@ -1,0 +1,37 @@
+{
+  "name": "nbworkshop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @nbw/web dev",
+    "build": "pnpm --filter @nbw/api build && pnpm --filter @nbw/web build",
+    "start": "node packages/api/dist/server.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "pnpm -r test",
+    "qa": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "db:init": "node packages/api/dist/cli.mjs init",
+    "db:check": "node packages/api/dist/cli.mjs check",
+    "db:backup": "node packages/api/dist/cli.mjs backup",
+    "import:hr2": "node packages/api/dist/cli.mjs import-hr2",
+    "import:board": "node packages/api/dist/cli.mjs import-board",
+    "e2e:server": "node e2e/start.mjs",
+    "e2e": "node e2e/e2e.mjs",
+    "import:particulars": "node packages/api/dist/cli.mjs import-particulars"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "globals": "^16.5.0",
+    "typescript": "~5.8.2",
+    "typescript-eslint": "^8.49.0",
+    "esbuild": "^0.28.0",
+    "playwright-core": "^1.57.0"
+  }
+}

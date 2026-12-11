@@ -1,0 +1,25 @@
+# Template only; provision a dedicated, non-login nbworkshop service account first.
+[Unit]
+Description=NB Workshop
+After=network.target
+
+[Service]
+Type=simple
+User=nbworkshop
+Group=nbworkshop
+WorkingDirectory=/opt/nbworkshop
+EnvironmentFile=/etc/nbworkshop/nbworkshop.env
+# Verify the absolute Node.js 24 path on your own host.
+ExecStart=/usr/bin/node /opt/nbworkshop/packages/api/dist/server.mjs
+StateDirectory=nbworkshop
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nbworkshop
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,318 @@
+import { ChevronRight, ClipboardPaste, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { isDateOrderValid, isValidIsoDate } from '@nbw/shared'
+import { SaveAlerts, SavePill } from '../board/components/SaveStatus'
+import { useApp } from '../board/state/AppContext'
+import type { Project, Ship } from '../board/types'
+import { formatDate } from '../board/utils/date'
+import { createId } from '../board/utils/id'
+import { buildShipImportPlan, parseShipTable, PROJECT_PALETTE, type ShipImportPlan } from '../board/utils/shipImport'
+
+const MILESTONES = [
+  ['startDate', 'Start'],
+  ['dockInDate', 'Dock in'],
+  ['dockOutDate', 'Dock out'],
+  ['deliveryDate', 'Delivery'],
+] as const
+
+function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+}
+
+// ---------------------------------------------------------------- project dialog
+
+function ProjectDialog({ project, onClose }: { project?: Project; onClose: () => void }) {
+  const { data, upsertProject } = useApp()
+  const [name, setName] = useState(project?.name ?? '')
+  const [color, setColor] = useState(project?.color ?? PROJECT_PALETTE[data.projects.length % PROJECT_PALETTE.length])
+  const [active, setActive] = useState(project?.active ?? true)
+  const [error, setError] = useState('')
+  useEscape(onClose)
+
+  const save = () => {
+    const trimmed = name.trim()
+    if (!trimmed) return setError('Enter a project name.')
+    if (data.projects.some((p) => p.id !== project?.id && p.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+      return setError('Another project already has this name.')
+    }
+    const order = project?.order ?? (data.projects.length ? Math.max(...data.projects.map((p) => p.order)) + 1 : 0)
+    upsertProject({ id: project?.id ?? createId('project'), name: trimmed, color, order, active })
+    onClose()
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="modal-panel small-modal" role="dialog" aria-modal="true" aria-labelledby="project-dialog-title">
+        <header className="modal-header">
+          <div>
+            <span className="board-eyebrow">Project</span>
+            <h2 id="project-dialog-title">{project ? 'Edit project' : 'New project'}</h2>
+          </div>
+          <button className="icon-button" type="button" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </header>
+        <div className="modal-body form-grid">
+          <label className="field field-span-2">
+            <span>Name</span>
+            <input value={name} onChange={(event) => setName(event.target.value)} autoFocus placeholder="e.g. VLEC" maxLength={200} />
+          </label>
+          <label className="field">
+            <span>Colour</span>
+            <input type="color" value={color} onChange={(event) => setColor(event.target.value.toUpperCase())} />
+          </label>
+          <label className="check-option">
+            <input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} />
+            <span>Show on the board</span>
+          </label>
+          {error && <div className="form-error field-span-2">{error}</div>}
+        </div>
+        <footer className="modal-footer">
+          <span className="modal-footer-hint">Colour and visibility only change how the board looks.</span>
+          <div className="modal-actions">
+            <button className="button ghost" type="button" onClick={onClose}>Cancel</button>
+            <button className="button primary" type="button" onClick={save}>Save project</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- ship dialog
+
+function ShipDialog({ ship, projectId, onClose }: { ship?: Ship; projectId?: string; onClose: () => void }) {
+  const { data, upsertShip } = useApp()
+  const projects = [...data.projects].sort((a, b) => a.order - b.order)
+  const [project, setProject] = useState(ship?.projectId ?? projectId ?? projects[0]?.id ?? '')
+  const [hull, setHull] = useState(ship?.hullNumber ?? '')
+  const [dates, setDates] = useState({
+    startDate: ship?.startDate ?? '',
+    dockInDate: ship?.dockInDate ?? '',
+    dockOutDate: ship?.dockOutDate ?? '',
+    deliveryDate: ship?.deliveryDate ?? '',
+  })
+  const [error, setError] = useState('')
+  useEscape(onClose)
+
+  const save = () => {
+    const hullNumber = hull.trim()
+    if (!project) return setError('Create a project first.')
+    if (!hullNumber) return setError('Enter the hull number.')
+    if (data.ships.some((s) => s.id !== ship?.id && s.hullNumber.trim().toLowerCase() === hullNumber.toLowerCase())) {
+      return setError('Another ship already has this hull number.')
+    }
+    if (!MILESTONES.every(([key]) => isValidIsoDate(dates[key]))) return setError('Enter all four milestone dates.')
+    if (!isDateOrderValid(dates)) return setError('Dates must be in order: start ≤ dock in ≤ dock out ≤ delivery.')
+    const order = ship?.order ?? (data.ships.length ? Math.max(...data.ships.map((s) => s.order)) + 1 : 0)
+    upsertShip({ id: ship?.id ?? createId('ship'), projectId: project, hullNumber, order, ...dates })
+    onClose()
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="modal-panel small-modal" role="dialog" aria-modal="true" aria-labelledby="ship-dialog-title">
+        <header className="modal-header">
+          <div>
+            <span className="board-eyebrow">Ship</span>
+            <h2 id="ship-dialog-title">{ship ? `Edit ${ship.hullNumber}` : 'New ship'}</h2>
+          </div>
+          <button className="icon-button" type="button" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </header>
+        <div className="modal-body form-grid">
+          <label className="field">
+            <span>Project</span>
+            <select value={project} onChange={(event) => setProject(event.target.value)}>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span>Hull no.</span>
+            <input value={hull} onChange={(event) => setHull(event.target.value)} autoFocus placeholder="e.g. H9101" maxLength={100} />
+          </label>
+          {MILESTONES.map(([key, label]) => (
+            <label className="field" key={key}>
+              <span>{label}</span>
+              <input type="date" value={dates[key]} onChange={(event) => setDates({ ...dates, [key]: event.target.value })} />
+            </label>
+          ))}
+          {error && <div className="form-error field-span-2">{error}</div>}
+        </div>
+        <footer className="modal-footer">
+          <span className="modal-footer-hint">Milestones drive the Gantt phases on the board.</span>
+          <div className="modal-actions">
+            <button className="button ghost" type="button" onClick={onClose}>Cancel</button>
+            <button className="button primary" type="button" onClick={save}>Save ship</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- paste dialog
+
+const EXAMPLE = `Project\tHull no.\tStart\tDock in\tDock out\tDelivery
+Series A\tH9101\t2027-01-04\t2027-07-01\t2027-10-01\t2028-01-15
+Series B\tH9201\t2027-03-01\t2027-09-01\t2027-12-01\t2028-04-01`
+
+function PasteDialog({ onClose }: { onClose: () => void }) {
+  const { data, replaceShips } = useApp()
+  const [text, setText] = useState('')
+  const [plan, setPlan] = useState<ShipImportPlan | null>(null)
+  useEscape(onClose)
+
+  const preview = () => setPlan(buildShipImportPlan(data.ships, data.projects, parseShipTable(text)))
+  const apply = () => {
+    if (!plan) return
+    replaceShips(plan.mergedShips, plan.projectsAfter)
+    onClose()
+  }
+  const nothing = plan && plan.added.length === 0 && plan.updated.length === 0
+  const nameOf = (id: string) => plan?.projectsAfter.find((p) => p.id === id)?.name ?? id
+
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="modal-panel" role="dialog" aria-modal="true" aria-labelledby="paste-dialog-title">
+        <header className="modal-header">
+          <div>
+            <span className="board-eyebrow">Bulk entry</span>
+            <h2 id="paste-dialog-title">Paste ships from Excel</h2>
+          </div>
+          <button className="icon-button" type="button" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </header>
+        <div className="modal-body form-grid single-column">
+          <p className="snapshot-intro">
+            Copy rows from Excel and paste them here. Columns: project, hull no., start, dock in, dock out, delivery
+            (dates as YYYY-MM-DD). A header row is optional. Ships are matched by hull no.; existing ships are updated,
+            nothing is deleted.
+          </p>
+          <textarea className="gist-format" rows={8} value={text} onChange={(event) => { setText(event.target.value); setPlan(null) }} placeholder={EXAMPLE} spellCheck={false} />
+          {plan && (
+            <div className="hr-preview">
+              <div className="hr-preview-summary">
+                <b>{plan.added.length} to add</b>
+                <b>{plan.updated.length} to update</b>
+                {plan.newProjects.length > 0 && <b>{plan.newProjects.length} new project{plan.newProjects.length === 1 ? '' : 's'}: {plan.newProjects.join(', ')}</b>}
+                {plan.skipped.length > 0 && <b>{plan.skipped.length} skipped</b>}
+              </div>
+              <ul className="hr-preview-list">
+                {plan.added.map((ship) => <li key={ship.id} className="is-added">+ {ship.hullNumber} ({nameOf(ship.projectId)}) {formatDate(ship.startDate)} → {formatDate(ship.deliveryDate)}</li>)}
+                {plan.updated.map((ship) => <li key={ship.id}>= {ship.hullNumber} ({nameOf(ship.projectId)}) milestones updated</li>)}
+                {plan.skipped.map((item) => <li key={item.line} className="is-deactivated">✕ line {item.line}, {item.hullNumber}: {item.reason}</li>)}
+              </ul>
+              {nothing && <div className="form-warning"><span>Nothing to import. Check that the columns are in the order above.</span></div>}
+            </div>
+          )}
+        </div>
+        <footer className="modal-footer">
+          <span className="modal-footer-hint">You can undo an import with Ctrl+Z on the board.</span>
+          <div className="modal-actions">
+            <button className="button ghost" type="button" onClick={onClose}>Cancel</button>
+            <button className="button ghost" type="button" onClick={preview} disabled={!text.trim()}>Preview</button>
+            <button className="button primary" type="button" onClick={apply} disabled={!plan || Boolean(nothing)}>Apply import</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- page
+
+type Dialog = { kind: 'project'; project?: Project } | { kind: 'ship'; ship?: Ship; projectId?: string } | { kind: 'paste' } | null
+
+export default function ShipsPage() {
+  const { data, deleteProject, deleteShip, canUndo, undo } = useApp()
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const projects = useMemo(() => [...data.projects].sort((a, b) => a.order - b.order), [data.projects])
+  const shipsOf = (projectId: string) => data.ships.filter((s) => s.projectId === projectId).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.order - b.order)
+
+  const removeProject = (project: Project) => {
+    const assignments = data.assignments.filter((a) => a.projectId === project.id).length
+    const ships = data.ships.filter((s) => s.projectId === project.id).length
+    const detail = [ships && `${ships} ship${ships === 1 ? '' : 's'}`, assignments && `${assignments} assignment${assignments === 1 ? '' : 's'}`].filter(Boolean).join(' and ')
+    if (window.confirm(`Delete project ${project.name}${detail ? ` together with its ${detail}` : ''}? You can undo this with the Undo button.`)) deleteProject(project.id)
+  }
+  const removeShip = (ship: Ship) => {
+    if (window.confirm(`Delete ship ${ship.hullNumber}? Assignments stay with the project. You can undo this with the Undo button.`)) deleteShip(ship.id)
+  }
+
+  return (
+    <div className="page ships-page">
+      <header className="page-heading">
+        <div>
+          <span className="board-eyebrow">Ship schedule</span>
+          <h1>Ships <em>&amp; milestones</em></h1>
+          <p>Projects, hull numbers and the four milestones that drive the board. Click a hull number to open its particulars sheet. Changes are saved automatically and everyone sees them.</p>
+        </div>
+        <div className="ships-actions">
+          <SavePill />
+          <button className="button ghost" type="button" onClick={undo} disabled={!canUndo}>Undo</button>
+          <button className="button ghost" type="button" onClick={() => setDialog({ kind: 'paste' })}><ClipboardPaste size={15} />Paste from Excel</button>
+          <button className="button ghost" type="button" onClick={() => setDialog({ kind: 'project' })}><Plus size={15} />Project</button>
+          <button className="button primary" type="button" onClick={() => setDialog({ kind: 'ship' })} disabled={projects.length === 0} title={projects.length === 0 ? 'Create a project first' : undefined}><Plus size={15} />Ship</button>
+        </div>
+      </header>
+
+      <SaveAlerts />
+
+      {projects.length === 0 ? (
+        <div className="empty-state-panel">
+          <h2>No projects yet</h2>
+          <p>Create a project (for example a ship series), then add its ships. Or paste a whole table from Excel.</p>
+          <div className="ships-actions">
+            <button className="button primary" type="button" onClick={() => setDialog({ kind: 'project' })}><Plus size={15} />New project</button>
+            <button className="button ghost" type="button" onClick={() => setDialog({ kind: 'paste' })}><ClipboardPaste size={15} />Paste from Excel</button>
+          </div>
+        </div>
+      ) : (
+        projects.map((project) => {
+          const ships = shipsOf(project.id)
+          return (
+            <section className="ships-project" key={project.id} style={{ ['--project-color' as string]: project.color }}>
+              <header className="ships-project-head">
+                <span className="project-dot" style={{ background: project.color }} />
+                <h2>{project.name}</h2>
+                <small>{ships.length} {ships.length === 1 ? 'ship' : 'ships'}{project.active ? '' : ' · hidden on the board'}</small>
+                <div className="ships-actions">
+                  <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'ship', projectId: project.id })}><Plus size={12} />Ship</button>
+                  <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'project', project })}><Pencil size={12} />Edit</button>
+                  <button className="mini-action-button" type="button" onClick={() => removeProject(project)} aria-label={`Delete project ${project.name}`}><Trash2 size={12} />Delete</button>
+                </div>
+              </header>
+              {ships.length === 0 ? (
+                <div className="table-empty">No ships in this project yet.</div>
+              ) : (
+                <div className="people-table-wrap">
+                  <table className="people-table">
+                    <thead><tr><th>Hull no.</th>{MILESTONES.map(([, label]) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
+                    <tbody>
+                      {ships.map((ship) => (
+                        <tr key={ship.id}>
+                          <td><Link className="hull-link" to={`/ships/${encodeURIComponent(ship.id)}`} title={`Open ${ship.hullNumber} particulars`}><strong>{ship.hullNumber}</strong><ChevronRight size={13} aria-hidden="true" /></Link></td>
+                          {MILESTONES.map(([key]) => <td key={key} className="numeric-cell">{formatDate(ship[key])}</td>)}
+                          <td className="ships-row-actions">
+                            <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'ship', ship })} aria-label={`Edit ${ship.hullNumber}`}><Pencil size={12} />Edit</button>
+                            <button className="mini-action-button" type="button" onClick={() => removeShip(ship)} aria-label={`Delete ${ship.hullNumber}`}><Trash2 size={12} />Delete</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )
+        })
+      )}
+
+      {dialog?.kind === 'project' && <ProjectDialog project={dialog.project} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'ship' && <ShipDialog ship={dialog.ship} projectId={dialog.projectId} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'paste' && <PasteDialog onClose={() => setDialog(null)} />}
+    </div>
+  )
+}
