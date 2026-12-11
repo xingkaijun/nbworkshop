@@ -1,4 +1,4 @@
-// Local end-to-end harness: the real NB Workshop server, a fake kjx-auth key server, and sample data.
+// Local end-to-end harness: the real NB Workbench server, a fake kjx-auth key server, and sample data.
 // It signs test tokens for two users and writes them to e2e/.tokens.json. Never deploy this.
 import { createServer } from 'node:http';
 import { mkdtempSync, writeFileSync } from 'node:fs';

@@ -3,7 +3,7 @@ import autoprefixer from 'autoprefixer';
 
 /**
  * Scopes HR2's stylesheets (src/hr/styles/*.css: Tailwind base/utilities, HR2 index.css and theme.css) under `.hr2`,
- * the wrapper of the HR pages, so HR2's look comes over unchanged without leaking into the rest of NB Workshop.
+ * the wrapper of the HR pages, so HR2's look comes over unchanged without leaking into the rest of NB Workbench.
  * `:root`, `html` and `body` become `.hr2` itself; everything else is prefixed with `.hr2 `.
  */
 const SCOPE = '.hr2';

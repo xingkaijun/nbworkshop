@@ -1,4 +1,4 @@
-// Ported from HR2 components/AttendanceView.tsx (same markup, classes and output; saves through the NB Workshop API).
+// Ported from HR2 components/AttendanceView.tsx (same markup, classes and output; saves through the NB Workbench API).
 import React, { useState, useMemo } from 'react';
 import type { Employee, Holiday, WorkingDay } from '../types';
 import { Printer, Download } from 'lucide-react';
@@ -136,7 +136,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
       });
     }
 
-    // Saved straight away (NB Workshop has no "Save to server" draft); a refusal is shown above the page.
+    // Saved straight away (NB Workbench has no "Save to server" draft); a refusal is shown above the page.
     onUpdate({ ...emp, leaves: newLeaves }).catch(() => undefined);
   };
 

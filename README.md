@@ -1,4 +1,4 @@
-# NB Workshop
+# NB Workbench
 
 新造船现场团队管理:员工档案、人员调配看板、船期录入和变更记录,在一个应用里。
 由 HR2 与 Shipyard Resource Board(`project_resources`)合并而来,前端沿用 nbins 的风格,登录接入 kjx-auth。

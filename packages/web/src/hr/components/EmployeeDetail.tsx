@@ -1,4 +1,4 @@
-// Ported from HR2 components/EmployeeDetail.tsx: the same side drawer (dossier rail + tabs), saving through the NB Workshop API.
+// Ported from HR2 components/EmployeeDetail.tsx: the same side drawer (dossier rail + tabs), saving through the NB Workbench API.
 import React, { useState, useEffect, type ComponentType } from 'react';
 import {
   type Employee,
@@ -18,7 +18,7 @@ import { Mail, Phone, MapPin, IdCard, Eye, EyeOff, Copy, X, DollarSign, Briefcas
 import { employmentRangeIsActive, toLocalDateString } from '@nbw/shared';
 import { EmployeeFiles, type EmployeeFileService } from './EmployeeFiles';
 
-/** A résumé link from HR2 whose file was not brought over (http(s) outside NB Workshop); stored files are listed instead. */
+/** A résumé link from HR2 whose file was not brought over (http(s) outside NB Workbench); stored files are listed instead. */
 const legacyResumeLink = (url?: string) => (url && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined);
 interface EmployeeDetailProps {
   employee: Employee;

@@ -35,10 +35,10 @@ export function Layout() {
   return (
     <div className="shell">
       <header className="nbw-banner">
-        <Link className="nbw-brand" to="/board" aria-label="NB Workshop home">
+        <Link className="nbw-brand" to="/board" aria-label="NB Workbench home">
           <span className="nbw-logo"><img src="/pg-logo.jpg" alt="PG" /></span>
           <span className="nbw-brand-text">
-            <span className="nbw-brand-title">NB<span>Workshop</span></span>
+            <span className="nbw-brand-title">NB<span>Workbench</span></span>
             <span className="nbw-brand-sub">Newbuilding site teams</span>
           </span>
         </Link>
@@ -59,7 +59,7 @@ export function Layout() {
         </div>
       </header>
       <main className="nbw-main"><Outlet /></main>
-      <footer className="nbw-footer"><span>PG Shipmanagement · NB Workshop {__APP_VERSION__}</span><em>newbuilding site team planning</em></footer>
+      <footer className="nbw-footer"><span>PG Shipmanagement · NB Workbench {__APP_VERSION__}</span><em>newbuilding site team planning</em></footer>
     </div>
   )
 }

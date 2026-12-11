@@ -209,7 +209,7 @@ describe('forms & pages fixes', () => {
         </MemoryRouter>,
       )
 
-      const brandLink = screen.getByRole('link', { name: 'NB Workshop home' })
+      const brandLink = screen.getByRole('link', { name: 'NB Workbench home' })
       expect(brandLink).toHaveAttribute('href', '/board')
 
       fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))

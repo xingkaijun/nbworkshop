@@ -2,7 +2,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { mkdirSync, realpathSync } from 'node:fs';
 
 export interface Config {
-  /** Public origin of the app, e.g. https://nbworkshop.kjxing.com. Writes must carry this Origin. */
+  /** Public origin of the app, e.g. https://nb.kjxing.com. Writes must carry this Origin. */
   origin: string;
   issuer: string;
   jwksUrl: string;

@@ -4,7 +4,7 @@ export type { ContractRecord, EvaluationRecord, Holiday, LeaveRecord, OvertimeRe
 
 export type Employee = HrEmployee & Pick<EmployeeRow, 'version' | 'updatedAt' | 'updatedBy'>
 
-/** HR2's three UI roles. NB Workshop has two app roles: admin → ADMIN, member → OPERATOR (members edit everything but salary). */
+/** HR2's three UI roles. NB Workbench has two app roles: admin → ADMIN, member → OPERATOR (members edit everything but salary). */
 export enum Role {
   VIEWER = 'VIEWER',
   OPERATOR = 'OPERATOR',

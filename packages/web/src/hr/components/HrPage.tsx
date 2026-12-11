@@ -8,7 +8,7 @@ import { useHeroMeta } from '../../components/PageMeta'
 
 export type HrView = 'active' | 'resigned' | 'attendance' | 'yearly' | 'payroll' | 'contract' | 'settings'
 
-// HR2 components/Layout.tsx: the page hero of each view (the banner itself is NB Workshop's).
+// HR2 components/Layout.tsx: the page hero of each view (the banner itself is NB Workbench's).
 const viewMeta: Record<HrView, { eyebrow: string; title: string; accent: string; description: string }> = {
   active: { eyebrow: 'WORKFORCE DIRECTORY', title: 'People on site,', accent: 'at a glance.', description: 'Review active staff, project allocation, contract status, and key alerts in one place.' },
   attendance: { eyebrow: 'ATTENDANCE CONTROL', title: 'Attendance,', accent: 'month by month.', description: 'Track attendance, time off, makeup shifts, and special working days by month.' },

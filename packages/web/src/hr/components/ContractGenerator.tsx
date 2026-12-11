@@ -1,5 +1,5 @@
 // Ported from HR2 components/ContractGenerator.tsx. Templates that HR2 read from its WebDAV folder are stored in
-// NB Workshop (Contracts › templates); a local .docx template works as before.
+// NB Workbench (Contracts › templates); a local .docx template works as before.
 import React, { useState, useEffect, useRef } from 'react';
 import type { Employee } from '../types';
 import type { ContractData } from '@nbw/shared';
@@ -223,7 +223,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
                                 ))}
                             </select>
                             <p className="helperText">
-                                Found {templates.length} templates (stored in NB Workshop)
+                                Found {templates.length} templates (stored in NB Workbench)
                             </p>
                             {canEdit && selectedTemplateId && <button type="button" className="nbins-button ghost text-xs mt-3" onClick={() => void removeTemplate()}>Remove this template</button>}
                         </>
