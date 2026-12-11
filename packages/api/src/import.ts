@@ -13,7 +13,7 @@ import {
 import { audit, type Principal } from './audit';
 import { readBoard, writeBoard } from './board';
 import { tx, type Db } from './db';
-import { readParticulars, writeParticulars } from './particulars';
+import { readParticulars, writeParticularsInTx } from './particulars';
 
 export const SYSTEM_USER: Principal = { id: 'system', sid: 'cli', name: 'CLI import', role: 'admin' };
 const IMPORT_USER = SYSTEM_USER;
@@ -187,40 +187,57 @@ export function importParticulars(db: Db, payload: unknown, opts: { overwrite?: 
   const list = file.ships ?? [];
   if (!Array.isArray(list) || (!list.length && !file.fleet)) throw new Error('The file has no ships list and no fleet values.');
   const ships = db.prepare('SELECT id, hull_number FROM ships').all() as Array<{ id: string; hull_number: string }>;
-  const byHull = new Map(ships.map((s) => [s.hull_number.trim().toLowerCase(), s.id]));
-  const report: ParticularsImportReport = { fleet: null, updated: [], unchanged: [], unknownHulls: [], kept: [] };
-  const pick = (raw: unknown, current: Record<string, { value: string }>, label: string) => {
-    const values: Record<string, string> = {};
-    for (const [key, v] of Object.entries(obj(raw))) {
-      const value = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
-      if (!value) continue;
-      const existing = current[key]?.value ?? '';
-      if (existing && existing !== value && !opts.overwrite) {
-        report.kept.push({ hullNumber: label, key });
+  // 检查 ships 表是否存在大小写不敏感重复船号，防止 Map 静默覆盖导致导入错误目标
+  const byHull = new Map<string, string>();
+  const duplicateHulls: string[] = [];
+  for (const s of ships) {
+    const trimmed = s.hull_number.trim();
+    const key = trimmed.toLowerCase();
+    if (byHull.has(key)) {
+      duplicateHulls.push(trimmed);
+    } else {
+      byHull.set(key, s.id);
+    }
+  }
+  if (duplicateHulls.length) {
+    throw new Error('Duplicate hull numbers in ships table: ' + [...new Set(duplicateHulls)].join(', '));
+  }
+  // 将 fleet 与所有 ships 写入放在单个事务内，保证整体原子性
+  return tx(db, () => {
+    const report: ParticularsImportReport = { fleet: null, updated: [], unchanged: [], unknownHulls: [], kept: [] };
+    const pick = (raw: unknown, current: Record<string, { value: string }>, label: string) => {
+      const values: Record<string, string> = {};
+      for (const [key, v] of Object.entries(obj(raw))) {
+        const value = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+        if (!value) continue;
+        const existing = current[key]?.value ?? '';
+        if (existing && existing !== value && !opts.overwrite) {
+          report.kept.push({ hullNumber: label, key });
+          continue;
+        }
+        values[key] = value;
+      }
+      return values;
+    };
+    if (file.fleet) {
+      const current = readParticulars(db, FLEET_PARTICULARS_ID);
+      const saved = writeParticularsInTx(db, IMPORT_USER, FLEET_PARTICULARS_ID, current.version, { values: pick(obj(file.fleet).values, current.fields, 'fleet'), custom: [] });
+      report.fleet = saved.version === current.version ? 'unchanged' : 'updated';
+    }
+    for (const item of list) {
+      const entry = obj(item);
+      const hull = typeof entry.hullNumber === 'string' ? entry.hullNumber.trim() : '';
+      const shipId = byHull.get(hull.toLowerCase());
+      if (!shipId) {
+        report.unknownHulls.push(hull || '(no hull no.)');
         continue;
       }
-      values[key] = value;
+      const current = readParticulars(db, shipId);
+      const values = pick(entry.values, current.fields, hull);
+      const custom = current.custom.map(({ id, label, value }) => ({ id, label, value }));
+      const saved = writeParticularsInTx(db, IMPORT_USER, shipId, current.version, { values, custom });
+      (saved.version === current.version ? report.unchanged : report.updated).push(hull);
     }
-    return values;
-  };
-  if (file.fleet) {
-    const current = readParticulars(db, FLEET_PARTICULARS_ID);
-    const saved = writeParticulars(db, IMPORT_USER, FLEET_PARTICULARS_ID, current.version, { values: pick(obj(file.fleet).values, current.fields, 'fleet'), custom: [] });
-    report.fleet = saved.version === current.version ? 'unchanged' : 'updated';
-  }
-  for (const item of list) {
-    const entry = obj(item);
-    const hull = typeof entry.hullNumber === 'string' ? entry.hullNumber.trim() : '';
-    const shipId = byHull.get(hull.toLowerCase());
-    if (!shipId) {
-      report.unknownHulls.push(hull || '(no hull no.)');
-      continue;
-    }
-    const current = readParticulars(db, shipId);
-    const values = pick(entry.values, current.fields, hull);
-    const custom = current.custom.map(({ id, label, value }) => ({ id, label, value }));
-    const saved = writeParticulars(db, IMPORT_USER, shipId, current.version, { values, custom });
-    (saved.version === current.version ? report.unchanged : report.updated).push(hull);
-  }
-  return report;
+    return report;
+  });
 }

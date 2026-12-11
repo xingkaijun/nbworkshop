@@ -18,12 +18,11 @@ import {
 import { api, type EmployeeRecords } from '../api'
 import { useSession } from '../auth-context'
 import { useEmployees } from '../employees-context'
+import { todayIso } from '../board/utils/date'
 import { createId } from '../board/utils/id'
 import { RecordList, type Column } from './RecordList'
 
 type Tab = 'profile' | 'attendance' | 'projects' | 'remarks' | 'salary' | 'evaluations'
-
-const todayIso = () => new Date().toISOString().slice(0, 10)
 
 const BLANK: Partial<EmployeeRow> = {
   fullName: '',
@@ -47,6 +46,18 @@ const BLANK: Partial<EmployeeRow> = {
   employmentBreaks: [],
 }
 
+const PROFILE_KEYS = Object.keys(BLANK) as Array<keyof EmployeeRow>
+
+// 比较两个字段值是否一致，使用 Object.is 正确处理 NaN 比较
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (a && b && typeof a === 'object' && typeof b === 'object') return JSON.stringify(a) === JSON.stringify(b)
+  return false
+}
+
+const sameProfile = (a: Partial<EmployeeRow>, b: Partial<EmployeeRow>): boolean =>
+  PROFILE_KEYS.every((key) => sameValue(a[key], b[key]))
+
 interface Props {
   /** Employee id, or null to create a new employee. */
   employeeId: string | null
@@ -66,6 +77,7 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(employeeId !== null)
+  const [recordsDirty, setRecordsDirty] = useState(false)
 
   useEffect(() => {
     if (employeeId === null) return
@@ -86,15 +98,47 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
     return () => ctrl.abort()
   }, [employeeId])
 
+  const profileDirty = !loading && !loadError && !sameProfile(form, employee ?? BLANK)
+
+  const requestClose = useCallback(() => {
+    // 关闭弹窗前检查个人资料与当前子记录页签是否存在未保存修改
+    if ((profileDirty || recordsDirty) && !window.confirm('Discard unsaved changes?')) return
+    onClose()
+  }, [profileDirty, recordsDirty, onClose])
+
+  const switchTab = (nextTab: Tab) => {
+    if (nextTab === tab) return
+    if (profileDirty || recordsDirty) {
+      if (!window.confirm('Discard unsaved changes?')) return
+      // 用户确认放弃修改后，重置对应页签的未保存状态
+      if (profileDirty) {
+        setForm(employee ?? BLANK)
+        setFormError('')
+      }
+      if (recordsDirty) setRecordsDirty(false)
+    }
+    setTab(nextTab)
+  }
+
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
+    const onKeyDown = (event: KeyboardEvent) => event.key === 'Escape' && requestClose()
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [requestClose])
 
   const set = <K extends keyof EmployeeRow>(key: K, value: EmployeeRow[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   const saveProfile = async () => {
+    // 提交前阻止非有限数值或越界的年假天数，防止 JSON 序列化为 null 后被服务端回退为默认值
+    if (
+      typeof form.annualLeaveEntitlement !== 'number' ||
+      !Number.isFinite(form.annualLeaveEntitlement) ||
+      form.annualLeaveEntitlement < 0 ||
+      form.annualLeaveEntitlement > 366
+    ) {
+      setFormError('Please enter annual leave entitlement (0–366).')
+      return
+    }
     setSaving(true)
     setFormError('')
     try {
@@ -116,9 +160,10 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
       async (list: RecordKinds[K][]) => {
         if (!employee) return
         const result = await api.replaceRecords(employee.id, kind, employee.version, list)
+        // 保存子记录时不覆盖 form，避免丢失 Profile 页签尚未保存的修改
         setEmployee(result.employee)
-        setForm(result.employee)
         setRecords(result.records)
+        setRecordsDirty(false)
         put(result.employee)
       },
     [employee, put],
@@ -143,21 +188,25 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
     </label>
   )
 
+  const trimmedResumeUrl = String(form.resumeUrl ?? '').trim()
+  // 仅允许 http/https 协议的简历链接渲染为可点击外链，防止 javascript: 等危险协议
+  const safeResumeHref = /^https?:\/\//i.test(trimmedResumeUrl) ? trimmedResumeUrl : ''
+
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && requestClose()}>
       <section className="modal-panel employee-dialog" role="dialog" aria-modal="true" aria-labelledby="employee-dialog-title">
         <header className="modal-header">
           <div>
             <span className="board-eyebrow">{employee ? `${employee.department} · ${employee.position}` : 'Directory'}</span>
             <h2 id="employee-dialog-title">{employee ? employee.fullName : 'New employee'}</h2>
           </div>
-          <button className="icon-button" type="button" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button className="icon-button" type="button" onClick={requestClose} aria-label="Close"><X size={18} /></button>
         </header>
 
         {tabs.length > 1 && (
           <nav className="nbw-tabs" aria-label="Employee sections">
             {tabs.map(([id, label]) => (
-              <button key={id} type="button" className={tab === id ? 'is-active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{label}</button>
+              <button key={id} type="button" className={tab === id ? 'is-active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => switchTab(id)}>{label}</button>
             ))}
           </nav>
         )}
@@ -199,10 +248,24 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
               {text('idNumber', 'ID number')}
               <label className="field">
                 <span>Annual leave (days)</span>
-                <input type="number" min={0} max={366} value={form.annualLeaveEntitlement ?? 12} onChange={(e) => set('annualLeaveEntitlement', e.target.valueAsNumber)} />
+                <input
+                  type="number"
+                  min={0}
+                  max={366}
+                  value={typeof form.annualLeaveEntitlement === 'number' && Number.isNaN(form.annualLeaveEntitlement) ? '' : (form.annualLeaveEntitlement ?? 12)}
+                  onChange={(e) => set('annualLeaveEntitlement', e.target.value === '' ? NaN : e.target.valueAsNumber)}
+                />
               </label>
               {text('photoUrl', 'Photo URL', 'url', true)}
-              {text('resumeUrl', 'Résumé URL', 'url', true)}
+              <label className="field field-span-2">
+                <span>Résumé URL</span>
+                <div className="field-row" style={{ alignItems: 'center' }}>
+                  <input type="url" value={String(form.resumeUrl ?? '')} onChange={(e) => set('resumeUrl', e.target.value)} />
+                  {safeResumeHref && (
+                    <a href={safeResumeHref} target="_blank" rel="noopener noreferrer" className="mini-action-button">Open</a>
+                  )}
+                </div>
+              </label>
               {(form.employmentBreaks?.length ?? 0) > 0 && (
                 <p className="field field-span-2 snapshot-intro">
                   Employment breaks: {form.employmentBreaks?.map((b) => `${b.lastDay} → ${b.returnDate}`).join('; ')} (kept as is; edited with the attendance module).
@@ -236,6 +299,7 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
               records={(records.projectHistory ?? []) as ProjectHistoryRecord[]}
               make={() => ({ id: createId('ph'), projectId: '', startDate: todayIso(), endDate: '', notes: '' })}
               onSave={saveRecords('projectHistory')}
+              onDirtyChange={setRecordsDirty}
               emptyText="No project history yet. An empty end date means the current project."
             />
           )}
@@ -246,6 +310,7 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
               records={(records.remark ?? []) as RemarkRecord[]}
               make={() => ({ id: createId('rm'), date: todayIso(), content: '', updatedAt: '' })}
               onSave={saveRecords('remark')}
+              onDirtyChange={setRecordsDirty}
               emptyText="No remarks."
             />
           )}
@@ -256,6 +321,7 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
               records={(records.salary ?? []) as SalaryRecord[]}
               make={() => ({ id: createId('sal'), effectiveDate: todayIso(), amount: NaN, currency: 'USD', changeReason: '' })}
               onSave={saveRecords('salary')}
+              onDirtyChange={setRecordsDirty}
               emptyText="No salary records."
               note="Only administrators can see this tab. The change log records that salary changed, never the amount."
             />
@@ -267,6 +333,7 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
               records={(records.evaluation ?? []) as EvaluationRecord[]}
               make={() => ({ id: createId('ev'), year: new Date().getFullYear(), score: NaN, comments: '', evaluator: session.user.name })}
               onSave={saveRecords('evaluation')}
+              onDirtyChange={setRecordsDirty}
               emptyText="No evaluations."
               note="Only administrators can see this tab."
             />
@@ -277,7 +344,7 @@ export function EmployeeDialog({ employeeId, onClose }: Props) {
           <footer className="modal-footer">
             <span className="modal-footer-hint">{employee ? `Last changed ${employee.updatedAt.slice(0, 16).replace('T', ' ')}` : 'The employee gets an id when saved.'}</span>
             <div className="modal-actions">
-              <button className="button ghost" type="button" onClick={onClose}>Close</button>
+              <button className="button ghost" type="button" onClick={requestClose}>Close</button>
               <button className="button primary" type="button" onClick={() => void saveProfile()} disabled={saving}>{saving ? 'Saving…' : employee ? 'Save changes' : 'Add employee'}</button>
             </div>
           </footer>

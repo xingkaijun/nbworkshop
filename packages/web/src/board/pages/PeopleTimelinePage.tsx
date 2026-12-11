@@ -123,7 +123,7 @@ export const PeopleTimelinePage = ({
           <UsersRound size={34} />
           <h2>No people yet</h2>
           <p>Add employees in the Directory first, then assign people on the schedule.</p>
-          <button className="button primary" type="button" onClick={onNavigatePeople}>Go to roster</button>
+          <button className="button primary" type="button" onClick={onNavigatePeople}>Go to Directory</button>
         </div>
       ) : (
         <div className="gantt-scroll-shell people-overview-shell">

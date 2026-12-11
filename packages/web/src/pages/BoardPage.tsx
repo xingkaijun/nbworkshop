@@ -35,6 +35,7 @@ export default function BoardPage() {
 
 function Board({ page, onNavigate }: { page: AppPage; onNavigate: (page: AppPage) => void }) {
   const { data } = useApp()
+  const navigateTo = useNavigate()
   const [conflictPanelOpen, setConflictPanelOpen] = useState(false)
   const [reopenConflictsAfterEdit, setReopenConflictsAfterEdit] = useState(false)
   const [assignmentEditor, setAssignmentEditor] = useState<AssignmentEditorState>(null)
@@ -87,7 +88,7 @@ function Board({ page, onNavigate }: { page: AppPage; onNavigate: (page: AppPage
             conflictAssignmentIds={conflictAssignmentIds}
             onEditAssignment={editAssignment}
             onCreateAssignment={createAssignment}
-            onNavigatePeople={() => navigate('people')}
+            onNavigatePeople={() => navigateTo('/directory')}
           />
         )}
         {page === 'people-timeline' && (
@@ -96,7 +97,7 @@ function Board({ page, onNavigate }: { page: AppPage; onNavigate: (page: AppPage
             conflictCount={activeConflicts.length}
             conflictAssignmentIds={conflictAssignmentIds}
             onEditAssignment={editAssignment}
-            onNavigatePeople={() => navigate('people')}
+            onNavigatePeople={() => navigateTo('/directory')}
           />
         )}
         {page === 'people' && <PeoplePage conflicts={activeConflicts} />}

@@ -63,4 +63,18 @@ describe('buildShipImportPlan', () => {
     ])
     expect(plan.added).toHaveLength(1)
   })
+  it('skips hull numbers over 100 chars and project names over 200 chars, while allowing boundary lengths', () => {
+    // 超过长度上限的船号和项目名应在预览阶段被拦截
+    const plan = buildShipImportPlan([ship], [project], [
+      { ...record, hullNumber: 'H'.repeat(101) },
+      { ...record, hullNumber: 'H3002', project: 'P'.repeat(201) },
+      { ...record, hullNumber: 'H'.repeat(100), project: 'P'.repeat(200) },
+    ])
+    expect(plan.skipped.map((s) => s.reason)).toEqual([
+      'Hull no. is too long (100 characters max)',
+      'Project name is too long (200 characters max)',
+    ])
+    expect(plan.added).toHaveLength(1)
+    expect(plan.added[0].hullNumber).toBe('H'.repeat(100))
+  })
 })

@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type AuditRow } from '../api'
 
 const PAGE = 100
 
-const ENTITY_LABELS: Record<string, string> = { employee: 'Employee', project: 'Project', ship: 'Ship', assignment: 'Assignment', board: 'Board', import: 'Import' }
+const ENTITY_LABELS: Record<string, string> = {
+  employee: 'Employee',
+  project: 'Project',
+  ship: 'Ship',
+  assignment: 'Assignment',
+  fleet: 'Fleet (Manager & DPA)',
+  board: 'Board',
+  import: 'Import',
+}
 
 /** Who changed what, newest first. Salary and evaluation entries are only returned to administrators, and never contain amounts. */
 export default function ActivityPage() {
@@ -12,24 +20,43 @@ export default function ActivityPage() {
   const [loading, setLoading] = useState(true)
   const [done, setDone] = useState(false)
   const [entity, setEntity] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
 
-  const load = useCallback(async (before?: number, replace = false) => {
+  const load = useCallback(async (before?: number, replace = false, signal?: AbortSignal) => {
+    // 发起新请求前中止尚未完成的旧请求，防止竞态覆盖
+    let activeSignal = signal
+    if (!activeSignal) {
+      abortRef.current?.abort()
+      const ctrl = new AbortController()
+      abortRef.current = ctrl
+      activeSignal = ctrl.signal
+    }
     setLoading(true)
     try {
-      const rows = await api.audit({ limit: PAGE, before, entity: entity || undefined })
+      const rows = await api.audit({ limit: PAGE, before, entity: entity || undefined }, activeSignal)
+      if (activeSignal.aborted) return
       setEntries((prev) => (replace ? rows : [...prev, ...rows]))
       setDone(rows.length < PAGE)
       setError('')
     } catch (e) {
+      // 忽略因切换筛选或组件卸载主动触发的中止异常
+      if (activeSignal.aborted || (e instanceof DOMException && e.name === 'AbortError') || (e instanceof Error && e.name === 'AbortError')) return
       setError(e instanceof Error ? e.message : 'Could not load the change log.')
     } finally {
-      setLoading(false)
+      if (!activeSignal.aborted) setLoading(false)
     }
   }, [entity])
 
   useEffect(() => {
+    abortRef.current?.abort()
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load(undefined, true)
+    void load(undefined, true, ctrl.signal)
+    return () => {
+      ctrl.abort()
+      abortRef.current?.abort()
+    }
   }, [load])
 
   return (
@@ -46,7 +73,7 @@ export default function ActivityPage() {
           <span>Show</span>
           <select value={entity} onChange={(e) => setEntity(e.target.value)}>
             <option value="">Everything</option>
-            {['employee', 'assignment', 'ship', 'project'].map((key) => <option key={key} value={key}>{ENTITY_LABELS[key]}</option>)}
+            {['employee', 'assignment', 'ship', 'project', 'fleet', 'import'].map((key) => <option key={key} value={key}>{ENTITY_LABELS[key]}</option>)}
           </select>
         </label>
       </section>

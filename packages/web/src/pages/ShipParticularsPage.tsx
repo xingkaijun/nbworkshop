@@ -46,6 +46,8 @@ const latest = (sheet: ShipParticulars | null): ParticularStamp | undefined =>
  * every ship. Saving sends the whole record with its version; the server stamps the items that changed.
  */
 function useSheet(scope: ParticularScope, id: string | undefined) {
+  const sheetKey = `${scope}:${id ?? ''}`
+  const [loadedKey, setLoadedKey] = useState(sheetKey)
   const [sheet, setSheet] = useState<ShipParticulars | null>(null)
   const [loadError, setLoadError] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -54,12 +56,23 @@ function useSheet(scope: ParticularScope, id: string | undefined) {
   const [notice, setNotice] = useState('')
   const [attempt, setAttempt] = useState(0)
 
+  // 当切换船舶或范围时同步清空旧状态，同一艘船点击 Retry（仅 attempt 递增）时不清空
+  if (loadedKey !== sheetKey) {
+    setLoadedKey(sheetKey)
+    setSheet(null)
+    setDraft(null)
+    setError('')
+    setNotice('')
+    setLoadError('')
+  }
+
   useEffect(() => {
     if (!id) return
     const ctrl = new AbortController()
     const load = scope === 'fleet' ? api.fleetParticulars(ctrl.signal) : api.particulars(id, ctrl.signal)
     load
       .then((p) => {
+        if (ctrl.signal.aborted) return
         setSheet(p)
         setLoadError('')
       })

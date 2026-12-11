@@ -39,64 +39,69 @@ export function readParticulars(db: Db, shipId: string): ShipParticulars {
 }
 
 /**
- * Saves the whole sheet if `version` is still current (0 for a sheet never saved). Only items whose value
- * (or label, for custom items) changed get a new timestamp and editor; everything else keeps its stamp.
+ * 在已有事务中保存整份船舶或船队资料（不主动开启事务，供批量导入等单事务场景复用）。
  */
-export function writeParticulars(db: Db, who: Principal, shipId: string, version: unknown, raw: unknown): ShipParticulars {
+export function writeParticularsInTx(db: Db, who: Principal, shipId: string, version: unknown, raw: unknown): ShipParticulars {
   if (!Number.isInteger(version)) throw new HttpProblem(428, 'version_required');
   const scope = shipId === FLEET_PARTICULARS_ID ? 'fleet' : 'ship';
   const input = parseParticularsInput(raw, scope);
   if (scope === 'fleet' && input.custom.length) throw new HttpProblem(422, 'invalid_custom_particular');
-  return tx(db, () => {
-    const { name } = target(db, shipId);
-    const current = load(db, shipId);
-    if (current.version !== version) throw new HttpProblem(409, 'version_conflict');
+  const { name } = target(db, shipId);
+  const current = load(db, shipId);
+  if (current.version !== version) throw new HttpProblem(409, 'version_conflict');
 
-    const now = new Date().toISOString();
-    const stamp = { updatedAt: now, updatedBy: who.id, updatedByName: who.name };
-    const changed: string[] = [];
+  const now = new Date().toISOString();
+  const stamp = { updatedAt: now, updatedBy: who.id, updatedByName: who.name };
+  const changed: string[] = [];
 
-    const fields: Record<string, ParticularValue> = {};
-    for (const [key, previous] of Object.entries(current.stored.fields)) {
-      if (!(key in input.values)) fields[key] = previous; // template items not sent are left as they were
+  const fields: Record<string, ParticularValue> = {};
+  for (const [key, previous] of Object.entries(current.stored.fields)) {
+    if (!(key in input.values)) fields[key] = previous; // template items not sent are left as they were
+  }
+  for (const [key, value] of Object.entries(input.values)) {
+    const previous = current.stored.fields[key];
+    if ((previous?.value ?? '') === value) {
+      if (previous) fields[key] = previous;
+      continue;
     }
-    for (const [key, value] of Object.entries(input.values)) {
-      const previous = current.stored.fields[key];
-      if ((previous?.value ?? '') === value) {
-        if (previous) fields[key] = previous;
-        continue;
-      }
-      changed.push(LABELS.get(key) ?? key);
-      // An emptied item keeps its stamp, so the sheet shows who cleared it and when.
-      fields[key] = { value, ...stamp };
-    }
+    changed.push(LABELS.get(key) ?? key);
+    // An emptied item keeps its stamp, so the sheet shows who cleared it and when.
+    fields[key] = { value, ...stamp };
+  }
 
-    const oldCustom = new Map(current.stored.custom.map((c) => [c.id, c]));
-    const custom: CustomParticular[] = input.custom.map((item) => {
-      const previous = oldCustom.get(item.id);
-      if (previous && previous.value === item.value && previous.label === item.label) return previous;
-      changed.push(previous && previous.label !== item.label ? `${previous.label} → ${item.label}` : item.label);
-      return { id: item.id, label: item.label, value: item.value, ...stamp };
-    });
-    for (const previous of current.stored.custom) {
-      if (!input.custom.some((c) => c.id === previous.id)) changed.push(`${previous.label} (removed)`);
-    }
-
-    if (changed.length === 0) return { shipId, version: current.version, fields: current.stored.fields, custom: current.stored.custom };
-
-    const nextVersion = current.version + 1;
-    const data = JSON.stringify({ fields, custom } satisfies Stored);
-    db.prepare(
-      `INSERT INTO ship_particulars(ship_id, data, version, updated_at, updated_by) VALUES (?,?,?,?,?)
-       ON CONFLICT(ship_id) DO UPDATE SET data=excluded.data, version=excluded.version, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
-    ).run(shipId, data, nextVersion, now, who.id);
-    const shown = changed.slice(0, 8).join(', ') + (changed.length > 8 ? ` and ${changed.length - 8} more` : '');
-    audit(db, who, {
-      action: scope === 'fleet' ? 'fleet.particulars' : 'ship.particulars',
-      entity: scope === 'fleet' ? 'fleet' : 'ship',
-      entityId: scope === 'fleet' ? '' : shipId,
-      summary: `${name} particulars: ${shown}`,
-    });
-    return { shipId, version: nextVersion, fields, custom };
+  const oldCustom = new Map(current.stored.custom.map((c) => [c.id, c]));
+  const custom: CustomParticular[] = input.custom.map((item) => {
+    const previous = oldCustom.get(item.id);
+    if (previous && previous.value === item.value && previous.label === item.label) return previous;
+    changed.push(previous && previous.label !== item.label ? `${previous.label} → ${item.label}` : item.label);
+    return { id: item.id, label: item.label, value: item.value, ...stamp };
   });
+  for (const previous of current.stored.custom) {
+    if (!input.custom.some((c) => c.id === previous.id)) changed.push(`${previous.label} (removed)`);
+  }
+
+  if (changed.length === 0) return { shipId, version: current.version, fields: current.stored.fields, custom: current.stored.custom };
+
+  const nextVersion = current.version + 1;
+  const data = JSON.stringify({ fields, custom } satisfies Stored);
+  db.prepare(
+    `INSERT INTO ship_particulars(ship_id, data, version, updated_at, updated_by) VALUES (?,?,?,?,?)
+     ON CONFLICT(ship_id) DO UPDATE SET data=excluded.data, version=excluded.version, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+  ).run(shipId, data, nextVersion, now, who.id);
+  const shown = changed.slice(0, 8).join(', ') + (changed.length > 8 ? ` and ${changed.length - 8} more` : '');
+  audit(db, who, {
+    action: scope === 'fleet' ? 'fleet.particulars' : 'ship.particulars',
+    entity: scope === 'fleet' ? 'fleet' : 'ship',
+    entityId: scope === 'fleet' ? '' : shipId,
+    summary: `${name} particulars: ${shown}`,
+  });
+  return { shipId, version: nextVersion, fields, custom };
+}
+
+/**
+ * Saves the whole sheet if `version` is still current (0 for a sheet never saved). Only items whose value
+ * (or label, for custom items) changed get a new timestamp and editor; everything else keeps its stamp.
+ */
+export function writeParticulars(db: Db, who: Principal, shipId: string, version: unknown, raw: unknown): ShipParticulars {
+  return tx(db, () => writeParticularsInTx(db, who, shipId, version, raw));
 }

@@ -1,5 +1,6 @@
 import { ClipboardCheck, ClipboardList, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { copyText } from '../../components/CopyButton'
 import { useApp } from '../state/AppContext'
 import type { Assignment, Project, Person } from '../types'
 import { formatDate, inclusiveDays, maxIso, minIso, todayIso, addDays } from '../utils/date'
@@ -40,30 +41,6 @@ const mergePeriods = (periods: Array<{ start: string; end: string }>): Array<{ s
     }
   }
   return merged
-}
-
-const copyText = async (text: string): Promise<boolean> => {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // Fails outside https; fall back to the approach below
-  }
-  try {
-    const textarea = document.createElement('textarea')
-    textarea.value = text
-    textarea.style.position = 'fixed'
-    textarea.style.opacity = '0'
-    document.body.appendChild(textarea)
-    textarea.select()
-    const ok = document.execCommand('copy')
-    textarea.remove()
-    return ok
-  } catch {
-    return false
-  }
 }
 
 export const RosterQueryPanel = ({ onClose }: RosterQueryPanelProps) => {

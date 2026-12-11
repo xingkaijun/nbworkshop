@@ -134,8 +134,12 @@ export const buildShipImportPlan = (existingShips: Ship[], existingProjects: Pro
   records.forEach((record, index) => {
     const line = index + 1
     const hullNumber = record.hullNumber.trim()
+    const projectName = record.project.trim()
     const skip = (reason: string) => skipped.push({ line, hullNumber: hullNumber || '(no hull no.)', reason })
     if (!hullNumber) return skip('No hull no.')
+    // 预览阶段提前拦截超长船号与项目名，与后端校验上限保持一致
+    if (hullNumber.length > 100) return skip('Hull no. is too long (100 characters max)')
+    if (projectName.length > 200) return skip('Project name is too long (200 characters max)')
     if (seenHulls.has(hullNumber.toLowerCase())) return skip('Hull no. appears twice in the pasted data')
     const { startDate, dockInDate, dockOutDate, deliveryDate } = record
     if (![startDate, dockInDate, dockOutDate, deliveryDate].every((value) => isValidIsoDate(value))) {
@@ -145,9 +149,9 @@ export const buildShipImportPlan = (existingShips: Ship[], existingProjects: Pro
       return skip('Dates must be in order: start ≤ dock in ≤ dock out ≤ delivery')
     }
     const existing = byHull.get(hullNumber.toLowerCase())
-    if (!record.project.trim() && !existing) return skip('No project, and no existing ship with this hull no. to take it from')
+    if (!projectName && !existing) return skip('No project, and no existing ship with this hull no. to take it from')
     seenHulls.add(hullNumber.toLowerCase())
-    const projectId = record.project.trim() ? ensureProject(record.project).id : existing!.projectId
+    const projectId = projectName ? ensureProject(projectName).id : existing!.projectId
     const dates = { startDate, dockInDate, dockOutDate, deliveryDate }
     if (existing) {
       const changed =

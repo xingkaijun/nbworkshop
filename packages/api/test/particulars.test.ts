@@ -148,3 +148,49 @@ function readParticularsVia() {
   const row = h.app.db.prepare('SELECT data FROM ship_particulars WHERE ship_id = ?').get('s1') as { data: string };
   return JSON.parse(row.data);
 }
+
+describe('importParticulars atomicity and hull checks', () => {
+  it('rolls back fleet and earlier ships when a later ship fails', async () => {
+    const h2 = await startHarness();
+    try {
+      const admin2 = h2.token('admin', 'admin-1');
+      const ship2 = { ...ship, id: 's2', hullNumber: 'H9102', order: 1 };
+      const tag = (await h2.call(admin2, '/api/board')).headers.get('etag')!;
+      expect((await h2.call(admin2, '/api/board', { method: 'PUT', body: { ...board, ships: [ship, ship2] }, headers: { 'if-match': tag } })).status).toBe(200);
+
+      // 构造第 2 艘船字段超长以触发校验失败，验证整批导入回滚
+      const payload = {
+        fleet: { values: { dpaName: 'Rollback DPA' } },
+        ships: [
+          { hullNumber: 'H9101', values: { shipName: 'First Ship' } },
+          { hullNumber: 'H9102', values: { shipName: 'x'.repeat(2001) } },
+        ],
+      };
+      expect(() => importParticulars(h2.app.db, payload)).toThrow();
+      const rows = h2.app.db.prepare('SELECT ship_id FROM ship_particulars').all() as Array<{ ship_id: string }>;
+      expect(rows).toEqual([]);
+      const audits = h2.app.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('fleet.particulars', 'ship.particulars')").get() as { n: number };
+      expect(audits.n).toBe(0);
+    } finally {
+      await h2.close();
+    }
+  });
+
+  it('rejects duplicate hull numbers case-insensitively before writing', async () => {
+    const h2 = await startHarness();
+    try {
+      const now = new Date().toISOString();
+      h2.app.db.prepare('INSERT INTO projects(id, name, color, sort_order, active, updated_at, updated_by) VALUES (?,?,?,?,?,?,?)').run('p1', 'VLEC', '#2A78D6', 0, 1, now, 'test');
+      const insertShip = h2.app.db.prepare(
+        'INSERT INTO ships(id, project_id, hull_number, start_date, dock_in_date, dock_out_date, delivery_date, sort_order, updated_at, updated_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      );
+      insertShip.run('s1', 'p1', 'H9101', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01', 0, now, 'test');
+      insertShip.run('s2', 'p1', 'h9101', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01', 1, now, 'test');
+
+      expect(() => importParticulars(h2.app.db, { ships: [{ hullNumber: 'H9101', values: { shipName: 'Dup' } }] })).toThrow(/h9101/i);
+      expect(h2.app.db.prepare('SELECT ship_id FROM ship_particulars').all()).toEqual([]);
+    } finally {
+      await h2.close();
+    }
+  });
+});

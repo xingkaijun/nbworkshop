@@ -1,6 +1,5 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
 import { openDb } from './db';
 import { importBoard, importHr2, importParticulars, loadHr2Source } from './import';
 
@@ -37,8 +36,11 @@ try {
     case 'backup': {
       const dir = args[0] ? resolve(args[0]) : join(resolve(dataDir), 'backups');
       mkdirSync(dir, { recursive: true, mode: 0o700 });
+      // 确保备份目录和备份文件仅属主可访问
+      if (process.platform !== 'win32') chmodSync(dir, 0o700);
       const target = join(dir, `nbworkshop-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`);
       db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+      if (process.platform !== 'win32') chmodSync(target, 0o600);
       console.log('Backup written to ' + target);
       break;
     }

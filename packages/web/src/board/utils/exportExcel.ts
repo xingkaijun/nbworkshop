@@ -4,8 +4,20 @@ import { formatDate, inclusiveDays, todayIso } from './date'
 // Builds a SpreadsheetML (Excel 2003 XML) workbook with no dependencies;
 // opens directly in Excel and WPS, and supports Unicode sheet names and multiple sheets.
 
+/** 过滤 XML 1.0 非法控制字符（保留制表符、换行符和回车符）。 */
+const stripInvalidXmlControlChars = (value: string): string => {
+  let result = ''
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    const isInvalidControl =
+      (code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f
+    if (!isInvalidControl) result += value[i]
+  }
+  return result
+}
+
 const escapeXml = (value: string): string =>
-  value.replace(/[&<>"']/g, (ch) => {
+  stripInvalidXmlControlChars(value).replace(/[&<>"']/g, (ch) => {
     switch (ch) {
       case '&': return '&amp;'
       case '<': return '&lt;'

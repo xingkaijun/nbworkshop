@@ -59,3 +59,12 @@ export const takeSnapshot = (data: ScheduleData): boolean => {
   writeSnapshots([{ date: todayIso(), savedAt: Date.now(), data }, ...list].slice(0, SNAPSHOT_LIMIT))
   return true
 }
+
+/** 登出时清空当前浏览器中保存的看板本地快照。 */
+export const clearSnapshots = (): void => {
+  try {
+    localStorage.removeItem(SNAPSHOT_KEY)
+  } catch {
+    /* 忽略存储异常 */
+  }
+}

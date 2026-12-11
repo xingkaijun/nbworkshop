@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 export interface Column<T> {
   key: keyof T & string
@@ -23,10 +23,12 @@ interface Props<T extends { id: string }> {
   emptyText: string
   /** Shown above the table, for example a note about who can see this. */
   note?: string
+  /** 当未保存修改状态变化时通知父组件 */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /** An editable table of simple records. The whole list is saved at once, so the server can check it as a unit. */
-export function RecordList<T extends { id: string }>({ columns, records, make, readOnly, onSave, emptyText, note }: Props<T>) {
+export function RecordList<T extends { id: string }>({ columns, records, make, readOnly, onSave, emptyText, note, onDirtyChange }: Props<T>) {
   const [rows, setRows] = useState<T[]>(records)
   const [baseline, setBaseline] = useState<T[]>(records)
   const [error, setError] = useState('')
@@ -38,6 +40,12 @@ export function RecordList<T extends { id: string }>({ columns, records, make, r
     setRows(records)
   }
   const dirty = JSON.stringify(rows) !== JSON.stringify(records)
+
+  useEffect(() => {
+    // 同步当前子记录的脏状态给外层弹窗，卸载时复位为 false
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [dirty, onDirtyChange])
 
   const update = (id: string, key: string, value: unknown) =>
     setRows((list) => list.map((row) => (row.id === id ? { ...row, [key]: value } : row)))

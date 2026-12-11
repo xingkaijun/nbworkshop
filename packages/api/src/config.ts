@@ -51,7 +51,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (inside(distDir, dataDir) || inside(dataDir, distDir)) throw Error('Data and dist directories must be separate.');
   const host = env.NBW_HOST || '127.0.0.1';
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) throw Error('NBW_HOST must be a loopback address; nginx is the public entry.');
-  const port = Number(env.NBW_PORT || 8789);
+  const port = Number(env.NBW_PORT || 8791);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid NBW_PORT.');
   return {
     origin,

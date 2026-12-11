@@ -226,10 +226,14 @@ function PasteDialog({ onClose }: { onClose: () => void }) {
 type Dialog = { kind: 'project'; project?: Project } | { kind: 'ship'; ship?: Ship; projectId?: string } | { kind: 'paste' } | null
 
 export default function ShipsPage() {
-  const { data, deleteProject, deleteShip, canUndo, undo } = useApp()
+  const { data, save, deleteProject, deleteShip, canUndo, undo } = useApp()
   const [dialog, setDialog] = useState<Dialog>(null)
   const projects = useMemo(() => [...data.projects].sort((a, b) => a.order - b.order), [data.projects])
   const shipsOf = (projectId: string) => data.ships.filter((s) => s.projectId === projectId).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.order - b.order)
+  // 数据加载中或加载失败时禁用写入操作，避免基于空数据误建项目或导入
+  const isLoading = save.state === 'loading'
+  const isLoadError = save.state === 'load-error'
+  const actionsDisabled = isLoading || isLoadError
 
   const removeProject = (project: Project) => {
     const assignments = data.assignments.filter((a) => a.projectId === project.id).length
@@ -251,16 +255,18 @@ export default function ShipsPage() {
         </div>
         <div className="ships-actions">
           <SavePill />
-          <button className="button ghost" type="button" onClick={undo} disabled={!canUndo}>Undo</button>
-          <button className="button ghost" type="button" onClick={() => setDialog({ kind: 'paste' })}><ClipboardPaste size={15} />Paste from Excel</button>
-          <button className="button ghost" type="button" onClick={() => setDialog({ kind: 'project' })}><Plus size={15} />Project</button>
-          <button className="button primary" type="button" onClick={() => setDialog({ kind: 'ship' })} disabled={projects.length === 0} title={projects.length === 0 ? 'Create a project first' : undefined}><Plus size={15} />Ship</button>
+          <button className="button ghost" type="button" onClick={undo} disabled={!canUndo || actionsDisabled}>Undo</button>
+          <button className="button ghost" type="button" onClick={() => setDialog({ kind: 'paste' })} disabled={actionsDisabled}><ClipboardPaste size={15} />Paste from Excel</button>
+          <button className="button ghost" type="button" onClick={() => setDialog({ kind: 'project' })} disabled={actionsDisabled}><Plus size={15} />Project</button>
+          <button className="button primary" type="button" onClick={() => setDialog({ kind: 'ship' })} disabled={actionsDisabled || projects.length === 0} title={!actionsDisabled && projects.length === 0 ? 'Create a project first' : undefined}><Plus size={15} />Ship</button>
         </div>
       </header>
 
       <SaveAlerts />
 
-      {projects.length === 0 ? (
+      {isLoading ? (
+        <div className="nbw-center" role="status">Loading…</div>
+      ) : isLoadError ? null : projects.length === 0 ? (
         <div className="empty-state-panel">
           <h2>No projects yet</h2>
           <p>Create a project (for example a ship series), then add its ships. Or paste a whole table from Excel.</p>

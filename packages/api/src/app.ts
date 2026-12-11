@@ -143,21 +143,30 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
   });
 
   // ---- employees
-  app.get('/api/employees', (c) => c.json({ employees: listEmployees(db) }));
+  app.get('/api/employees', (c) => {
+    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    return c.json({ employees: listEmployees(db) });
+  });
 
   app.post('/api/employees', async (c) => {
-    const employee = createEmployee(db, c.get('user'), asObject(await readJson(c)).employee);
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const employee = createEmployee(db, user, asObject(await readJson(c)).employee);
     return c.json({ employee }, 201);
   });
 
   app.get('/api/employees/:id', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.read')) throw new HttpProblem(403, 'read_only');
     const employee = getEmployee(db, c.req.param('id'));
-    return c.json({ employee, records: readAllRecords(db, c.get('user'), employee.id) });
+    return c.json({ employee, records: readAllRecords(db, user, employee.id) });
   });
 
   app.put('/api/employees/:id', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
     const body = asObject(await readJson(c));
-    return c.json({ employee: updateEmployee(db, c.get('user'), c.req.param('id'), body.version, body.employee) });
+    return c.json({ employee: updateEmployee(db, user, c.req.param('id'), body.version, body.employee) });
   });
 
   app.put('/api/employees/:id/records/:kind', async (c) => {
@@ -165,7 +174,11 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     const kind = c.req.param('kind');
     if (!isRecordKind(kind)) throw new HttpProblem(404, 'unknown_record_kind');
     // Salary and evaluations: refuse before touching the body or the database.
-    if (isAdminKind(kind) && !can(user.role, kind === 'salary' ? 'salary.write' : 'evaluation.write')) throw new HttpProblem(403, 'admin_required');
+    if (isAdminKind(kind)) {
+      if (!can(user.role, kind === 'salary' ? 'salary.write' : 'evaluation.write')) throw new HttpProblem(403, 'admin_required');
+    } else if (!can(user.role, 'employee.write')) {
+      throw new HttpProblem(403, 'read_only');
+    }
     const body = asObject(await readJson(c));
     const result = replaceRecords(db, user, c.req.param('id'), kind as RecordKind, body.version, body.records);
     return c.json({ ...result, records: readAllRecords(db, user, c.req.param('id')) });
@@ -173,6 +186,7 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
 
   // ---- board
   app.get('/api/board', (c) => {
+    if (!can(c.get('user').role, 'board.read')) throw new HttpProblem(403, 'read_only');
     const board = readBoard(db);
     c.header('ETag', board.tag);
     return c.json(board.data);
@@ -210,11 +224,13 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
 
   // ---- audit
   app.get('/api/audit', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'audit.read')) throw new HttpProblem(403, 'read_only');
     const limit = Math.min(Math.max(Number(c.req.query('limit')) || 100, 1), 500);
     const before = c.req.query('before') ? Number(c.req.query('before')) : undefined;
     if (before !== undefined && !Number.isSafeInteger(before)) throw new HttpProblem(400, 'invalid_before');
     return c.json({
-      entries: listAudit(db, c.get('user').role, { limit, before, entity: c.req.query('entity') || undefined, entityId: c.req.query('entityId') || undefined }),
+      entries: listAudit(db, user.role, { limit, before, entity: c.req.query('entity') || undefined, entityId: c.req.query('entityId') || undefined }),
     });
   });
 

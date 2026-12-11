@@ -125,7 +125,8 @@ export const parseEmployeeCore = (raw: unknown, id: string): EmployeeCore => {
     doorCardNumber: text(e.doorCardNumber, 'doorCardNumber', 100),
     idNumber: text(e.idNumber, 'idNumber', 100),
     passport: text(e.passport, 'passport', 100),
-    annualLeaveEntitlement: num(e.annualLeaveEntitlement ?? 12, 'annualLeaveEntitlement', 0, 366),
+    // 仅在未传值（undefined）时使用默认值 12，显式传 null 应校验失败
+    annualLeaveEntitlement: num(e.annualLeaveEntitlement === undefined ? 12 : e.annualLeaveEntitlement, 'annualLeaveEntitlement', 0, 366),
     projectId: text(e.projectId, 'projectId', 200),
     department: text(e.department, 'department', 60, true),
     position: text(e.position, 'position', 60, true),

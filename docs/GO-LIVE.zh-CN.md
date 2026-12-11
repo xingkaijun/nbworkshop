@@ -6,7 +6,7 @@
 > - 不改动 PAhub、nbins、HR2、kjx-auth 的现有站点和服务，除非步骤里明确写了。
 > - 改任何配置文件前先备份成 `<文件>.bak-<YYYYMMDD-HHMMSS>`。
 > - 服务器：SGP0（Ubuntu 24.04，aarch64）。nginx 统一入口 `127.0.0.1:8081`，kjx-auth 在 `127.0.0.1:8090`。
-> - 本应用占用 `127.0.0.1:8789`。开始前用 `ss -ltnp | grep 8789` 确认空闲；被占用就停下报告。
+> - 本应用占用 `127.0.0.1:8791`。开始前用 `ss -ltnp | grep 8791` 确认空闲；被占用就停下报告。
 
 需要负责人本人做的步骤标了 **【负责人】**，其余可交给智能体。
 
@@ -15,7 +15,7 @@
 ## 第 0 步：准备和备份
 
 1. 确认 Node.js 24：`/usr/bin/node -v` 输出 `v24.x`。不是 24 就停下。
-2. 启用 pnpm：`corepack enable && corepack prepare pnpm@9.15.9 --activate && pnpm -v`。
+2. 启用 pnpm：`corepack enable && corepack prepare pnpm@9.15.9 --activate && pnpm -v`（注意：SGP0 如全局 `pnpm` 为 12.x 等其他版本，需确认实际使用的是 `pnpm@9.15.9`，并通过 `pnpm -v` 校验）。
 3. 备份 HR2 数据库（只读复制，不停服务）：
    ```bash
    install -d -m 700 /var/backups/nbworkshop-golive
@@ -32,12 +32,11 @@
 登记应用是运行时操作，**不需要发布新的 Auth 版本，也不需要重启**。
 
 ```bash
-cd /opt/kjx-auth
-sudo -u kjxauth KJX_ENV_FILE=/etc/kjx-auth/kjx-auth.env node dist/cli.mjs app add nbworkshop \
+runuser -u kjxauth -- env KJX_ENV_FILE=/etc/kjx-auth/kjx-auth.env node /opt/kjx-auth/dist/cli.mjs app add nbworkshop \
   --name "NB Workshop" \
   --url https://nbworkshop.kjxing.com \
   --roles '[{"id":"admin","label":"Administrator","description":"Sees and edits salary and evaluations; everything a member can do"},{"id":"member","label":"Member","description":"Edits employees, ships and assignments; cannot see salary or evaluations"}]'
-sudo -u kjxauth KJX_ENV_FILE=/etc/kjx-auth/kjx-auth.env node dist/cli.mjs app list
+runuser -u kjxauth -- env KJX_ENV_FILE=/etc/kjx-auth/kjx-auth.env node /opt/kjx-auth/dist/cli.mjs app list
 ```
 
 不要设置 `--default-role`。
@@ -51,7 +50,7 @@ sudo -u kjxauth KJX_ENV_FILE=/etc/kjx-auth/kjx-auth.env node dist/cli.mjs app li
 在 Auth 管理面板（https://auth.kjxing.com → Admin → Users）操作：
 
 1. 给需要的人开通 `nbworkshop`：能看薪资的给 `admin`，其他人给 `member`。可以参照他们在 `hr2` 的角色：HR2 的 admin 对应 admin，member 对应 member。
-2. 新建一个**专用的合成测试账号**（例如 `nbw-canary`，不是真人），只给 `nbworkshop` 的 `member` 角色。第 10 步的发布检查要用。
+2. **复用当前用于 `/etc/kjx-auth/release-canary.json` 的既有合成测试账号**，在 Auth 面板中为其追加 `nbworkshop` 的 `member` 角色（最小权限）。全站所有受检应用共用同一个 `cookie`，**切勿另建仅含 `nbworkshop` 的独立账号**；若该账号尚未开通 `hr2` 的 `member` 角色，也可一并补齐。第 10 步的发布检查要用。
 3. 核对名单，确认没有多给 `admin`。
 
 **检查**：Users 页的 nbworkshop 一列，人数和角色与预期一致。
@@ -91,7 +90,7 @@ install -d -o nbworkshop -g nbworkshop -m 700 /var/lib/nbworkshop
 
 检查 `/etc/nbworkshop/nbworkshop.env` 里的这几项：
 - `NBW_ORIGIN=https://nbworkshop.kjxing.com`
-- `NBW_PORT=8789`
+- `NBW_PORT=8791`
 - `NBW_DATA_DIR=/var/lib/nbworkshop`
 - `NBW_DIST_DIR=/opt/nbworkshop/packages/web/dist`
 - `KJX_ISSUER`、`KJX_AUTH_ORIGIN` 与 kjx-auth 的 `KJX_PUBLIC_URL` 完全一致
@@ -118,8 +117,8 @@ install -o root -g root -m 644 /opt/nbworkshop/deploy/systemd/nbworkshop.service
 systemctl daemon-reload
 systemctl enable --now nbworkshop
 systemctl status nbworkshop --no-pager
-curl -fsS http://127.0.0.1:8789/health
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8789/api/session
+curl -fsS http://127.0.0.1:8791/health
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8791/api/session
 ```
 
 **检查**：
@@ -260,19 +259,21 @@ rm /var/lib/nbworkshop/hr2-import.sqlite /var/lib/nbworkshop/board-export.json
 
 ## 第 10 步：发布检查和 Auth PR 【负责人决定时机】
 
-kjx-auth 每次发布前都会跑 `deploy/release-canary.py`。`xingkaijun/auth` 的 PR #1 把 nbworkshop 加进了这个检查。
+kjx-auth 每次发布前都会跑 `deploy/release-canary.py`。`xingkaijun/auth` 的 PR #1 把 `nbworkshop` 加进了这个检查。
 
-**顺序很重要**：现在线上的检查脚本只认 pahub、nbins、hr2，配置里多一个 `nbworkshop` 它会报错，导致发布失败。所以：
+**顺序很重要**：合并 `xingkaijun/auth` PR #1 到 `main` 会**立即触发 `.github/workflows/ci.yml` 的 `deploy` 自动部署**，并在切流前执行新版 `release-canary.py`；同时，合并前线上正在运行的旧版检查脚本只认 `pahub`、`nbins`、`hr2`，不要在旧版 Auth 发布期间提前加入 `nbworkshop` 行。
 
-1. NB Workshop 上线后，可以随时合并 PR #1。合并本身不影响任何正在运行的服务。
-2. **只在发布包含 PR #1 的那个 Auth 版本之前**，修改 `/etc/kjx-auth/release-canary.json`（root 所有、权限 0600）：
-   - 用第 2 步的合成账号，按 kjx-auth 部署手册第 3 条的方法，拿一个新的短期会话；
-   - 在 `apps` 里加入下面这一行，`expected` 填这个账号的用户 id：
+正确顺序如下：
+
+1. **先完成 NB Workshop 上线**（确保上面第 1～9 步已全部通过，且第 2 步已为既有合成账号开通 `nbworkshop` 的 `member` 角色）。
+2. **更新 `/etc/kjx-auth/release-canary.json`（root 所有、权限 0600）**：
+   - 用第 2 步复用的既有合成账号，按 kjx-auth 部署手册第 3 条的方法刷新一个**新鲜短期会话**更新顶层 `cookie`；
+   - 在 `apps` 里加入下面这一行，`expected` 填这个既有合成账号的用户 id（若已上线的 `hr2` 之前仍在待上线状态，同步将 `hr2` 移入 `apps`，并删掉 `hr2_pending` 与 `/etc/kjx-auth/hr2-pending-acceptance.json`）：
    ```json
-   "nbworkshop": {"host":"nbworkshop.kjxing.com","path":"/api/session","field":["user","id"],"expected":"<合成账号的用户 id>"}
+   "nbworkshop": {"host":"nbworkshop.kjxing.com","path":"/api/session","field":["user","id"],"expected":"<既有合成账号的用户 id>"}
    ```
-3. 不要在发布旧版本 Auth 之前加这一行。
-4. 如果 nbworkshop 暂时不上线、又要发布包含 PR #1 的 Auth：按 Auth 仓库 `docs/NBWORKSHOP-INTEGRATION.md` 第 5 节准备待上线验收文件，不要把检查删掉。
+3. **再推送并合并 PR #1**：合并到 `main` 后会自动触发 CI 部署并立即用上述配置执行新版 `release-canary.py`。
+4. **备选分支（若 NB Workshop 暂不上线又要合入 PR #1）**：合并前须先在 SGP0 创建 `/etc/kjx-auth/autodeploy.disabled` 暂停自动部署，待按 Auth 仓库 `docs/NBWORKSHOP-INTEGRATION.md` 第 5 节准备好对应构建的待上线验收文件（`/etc/kjx-auth/nbworkshop-pending-acceptance.json` 与 `"nbworkshop_pending": true`）后，再手动执行部署或删除暂停标记恢复自动部署，不要把检查删掉。
 
 **检查**：那次 Auth 发布的输出里有 `Verified downstream identity: … nbworkshop`。
 
@@ -280,7 +281,7 @@ kjx-auth 每次发布前都会跑 `deploy/release-canary.py`。`xingkaijun/auth`
 
 ## 第 11 步：每日备份
 
-1. 新建 `/etc/systemd/system/nbworkshop-backup.service`：`User=nbworkshop`，`ExecStart` 运行
+1. 新建 `/etc/systemd/system/nbworkshop-backup.service`：`User=nbworkshop`，`UMask=0077`，`ExecStart` 运行
    `node /opt/nbworkshop/packages/api/dist/cli.mjs backup /var/lib/nbworkshop/backups`，`EnvironmentFile=/etc/nbworkshop/nbworkshop.env`。
 2. 新建 `/etc/systemd/system/nbworkshop-backup.timer`：每天 03:45（避开 PAhub 03:30 的备份）。
 3. `systemctl enable --now nbworkshop-backup.timer`。

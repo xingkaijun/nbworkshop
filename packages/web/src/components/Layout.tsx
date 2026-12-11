@@ -1,6 +1,7 @@
 import { Activity, ClipboardList, LogOut, Ship, ShieldCheck, Users } from 'lucide-react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useApp } from '../board/state/AppContext'
+import { clearSnapshots } from '../board/utils/snapshots'
 import { useSession } from '../auth-context'
 
 const NAV = [
@@ -20,19 +21,21 @@ export function Layout() {
     if (!window.confirm(unsaved ? 'Some board changes are not saved yet. Sign out anyway?' : 'Sign out?')) return
     const target = new URL(session.logoutUrl, location.origin)
     if (target.protocol !== 'https:' && target.origin !== location.origin) return
+    // 确认退出并校验地址安全后，先清除本地看板快照再跳转登出页
+    clearSnapshots()
     window.location.assign(target.href)
   }
 
   return (
     <div className="shell">
       <header className="nbw-banner">
-        <a className="nbw-brand" href="/board" aria-label="NB Workshop home">
+        <Link className="nbw-brand" to="/board" aria-label="NB Workshop home">
           <span className="nbw-logo"><img src="/pg-logo.jpg" alt="PG" /></span>
           <span className="nbw-brand-text">
             <span className="nbw-brand-title">NB<span>Workshop</span></span>
             <span className="nbw-brand-sub">Newbuilding site teams</span>
           </span>
-        </a>
+        </Link>
         <nav className="nbw-nav" aria-label="Main navigation">
           {NAV.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'is-active' : '')}>

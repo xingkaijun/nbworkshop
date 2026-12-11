@@ -15,7 +15,7 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
-    proxy: { '/api': process.env.NBW_API_PROXY_TARGET ?? 'http://127.0.0.1:8789' },
+    proxy: { '/api': process.env.NBW_API_PROXY_TARGET ?? 'http://127.0.0.1:8791' },
   },
   resolve: { alias: { '@nbw/shared': path.resolve(__dirname, '../shared/src/index.ts') } },
   test: { environment: 'jsdom', globals: true, setupFiles: './src/test-setup.ts' },

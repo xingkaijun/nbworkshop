@@ -34,6 +34,7 @@ import {
   minIso,
   pixelsPerDay,
   todayIso,
+  xToDate,
 } from '../utils/date'
 import { createId } from '../utils/id'
 import { RosterQueryPanel } from '../components/RosterQueryPanel'
@@ -128,16 +129,6 @@ export const SchedulePage = ({
   const peopleById = useMemo(() => new Map(data.people.map((person) => [person.id, person])), [data.people])
   const activePeople = data.people.filter((person) => person.active)
   const projectIsSelected = (id: string) => selectedProjectIds.length === 0 || selectedProjectIds.includes(id)
-  const toggleProjectSelection = (id: string) => {
-    setSelectedProjectIds((current) => {
-      const allIds = sortedProjects.map((project) => project.id)
-      const next = new Set(current.length === 0 ? allIds : current.filter((item) => item !== '__none__'))
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      if (next.size === 0) return ['__none__']
-      return next.size === allIds.length ? [] : allIds.filter((projectId) => next.has(projectId))
-    })
-  }
   useEffect(() => {
     if (!projectMenuOpen) return
     const closeOnOutside = (event: MouseEvent) => {
@@ -164,7 +155,6 @@ export const SchedulePage = ({
     }
     return map
   }, [data.ships])
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- ported unchanged from the standalone board
   const sortedProjects = useMemo(() => {
     const byOrder = [...data.projects].sort((a, b) => a.order - b.order)
     if (projectSort === 'manual') return byOrder
@@ -174,6 +164,18 @@ export const SchedulePage = ({
       return sa === sb ? a.order - b.order : sa < sb ? -1 : 1
     })
   }, [data.projects, projectSort, projectStart])
+
+  // 放在 sortedProjects 声明之后，避免 React Compiler 将提前捕获的变量判定为可能被修改
+  const toggleProjectSelection = (id: string) => {
+    setSelectedProjectIds((current) => {
+      const allIds = sortedProjects.map((project) => project.id)
+      const next = new Set(current.length === 0 ? allIds : current.filter((item) => item !== '__none__'))
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      if (next.size === 0) return ['__none__']
+      return next.size === allIds.length ? [] : allIds.filter((projectId) => next.has(projectId))
+    })
+  }
 
   // Drag handles: drop a project above or below another; this switches the board to manual order.
   const [dragProjectId, setDragProjectId] = useState<string | null>(null)
@@ -205,8 +207,11 @@ export const SchedulePage = ({
   // Stats at the reference date: ships under construction and people on site per project.
   const statDate = scrubDate ?? todayIso()
   const cycleStats = useMemo(() => {
-    const statProjects = sortedProjects
-      .filter((project) => (project.active || selectedProjectIds.includes(project.id)) && projectIsSelected(project.id))
+    const statProjects = sortedProjects.filter(
+      (project) =>
+        (project.active || selectedProjectIds.includes(project.id)) &&
+        (selectedProjectIds.length === 0 || selectedProjectIds.includes(project.id)),
+    )
     return statProjects.map((project) => {
       const ships = data.ships
         .filter((ship) => ship.projectId === project.id)
@@ -288,7 +293,7 @@ export const SchedulePage = ({
         <div className="onboarding-banner">
           <UsersRound size={20} />
           <div><strong>No people to assign yet</strong><span>People come from the Directory; ships and milestones are entered on the Ships page.</span></div>
-          <button className="button primary" type="button" onClick={onNavigatePeople}><Plus size={15} />Go to roster</button>
+          <button className="button primary" type="button" onClick={onNavigatePeople}><Plus size={15} />Go to Directory</button>
         </div>
       )}
 
@@ -589,12 +594,8 @@ const ProjectAssignmentArea = ({
   const pointerDate = (clientX: number): string => {
     const rect = trackRef.current?.getBoundingClientRect()
     if (!rect) return range.start
-    const width = range.totalDays * pxPerDay
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / width))
-    const dayIndex = Math.round(ratio * (range.totalDays - 1))
-    const base = new Date(`${range.start}T00:00:00Z`)
-    const date = new Date(base.getTime() + dayIndex * 86_400_000).toISOString().slice(0, 10)
-    return date
+    // 复用 xToDate 与时间轴渲染坐标对齐，消除 1 天偏移
+    return xToDate(clientX - rect.left, range, pxPerDay)
   }
 
   const [createDraft, setCreateDraft] = useState<{
@@ -666,7 +667,7 @@ const ProjectAssignmentArea = ({
           onChange={(event) => setSelectedPersonId(event.target.value)}
           aria-label={`Pick a person for ${project.name}`}
         >
-          <option value="">{activePeople.length ? 'Pick person' : 'Import people first'}</option>
+          <option value="">{activePeople.length ? 'Pick person' : 'Add employees in Directory'}</option>
           {activePeople.map((person) => (
             <option key={person.id} value={person.id}>{person.name} · {person.specialty || 'No discipline'}</option>
           ))}

@@ -25,6 +25,10 @@ describe('parseEmployeeCore', () => {
     const e = parseEmployeeCore(valid, 'E1');
     expect(e).toMatchObject({ id: 'E1', fullName: 'Zhang San', annualLeaveEntitlement: 12, employmentBreaks: [], phone: '' });
   });
+  it('rejects null annualLeaveEntitlement while keeping undefined default', () => {
+    expect(parseEmployeeCore({ ...valid, annualLeaveEntitlement: undefined }, 'E1').annualLeaveEntitlement).toBe(12);
+    expect(() => parseEmployeeCore({ ...valid, annualLeaveEntitlement: null }, 'E1')).toThrow('invalid_annualLeaveEntitlement');
+  });
   it('rejects bad input with a stable code', () => {
     expect(() => parseEmployeeCore({ ...valid, fullName: '' }, 'E1')).toThrow(ValidationError);
     expect(() => parseEmployeeCore({ ...valid, joiningDate: '2024-13-01' }, 'E1')).toThrow('invalid_joiningDate');
