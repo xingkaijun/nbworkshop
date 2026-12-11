@@ -6,7 +6,7 @@ const config = readConfig();
 const app = createApp(config);
 const server = serve(
   { fetch: app.fetch, port: config.port, hostname: config.host, serverOptions: { requestTimeout: 30000, headersTimeout: 15000, maxHeaderSize: 16384 } },
-  (info) => console.log(`nbworkshop listening on http://${info.address}:${info.port}`),
+  (info) => console.log(`nbworkbench listening on http://${info.address}:${info.port}`),
 );
 const shutdown = () => {
   server.close(() => {

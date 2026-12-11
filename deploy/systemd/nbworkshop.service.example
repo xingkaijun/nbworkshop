@@ -1,6 +1,6 @@
 # Template only; provision a dedicated, non-login nbworkshop service account first.
 [Unit]
-Description=NB Workshop
+Description=NB Workbench
 After=network.target
 
 [Service]

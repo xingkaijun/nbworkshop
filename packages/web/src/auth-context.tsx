@@ -28,7 +28,7 @@ export const AuthGate = ({ children }: { children: ReactNode }) => {
   if (state.error) {
     return (
       <div className="nbw-center" role="alert">
-        <h1>Can’t open NB Workshop</h1>
+        <h1>Can’t open NB Workbench</h1>
         <p>{state.error}</p>
         <button className="button primary" type="button" onClick={() => location.reload()}>Try again</button>
       </div>

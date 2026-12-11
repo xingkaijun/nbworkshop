@@ -10,7 +10,7 @@ if (!dataDir || !isAbsolute(dataDir)) {
   process.exit(2);
 }
 
-const usage = `nbworkshop CLI (set NBW_DATA_DIR)
+const usage = `nbworkbench CLI (set NBW_DATA_DIR)
   init                         create the database and apply migrations
   check                        integrity check and row counts
   backup [dir]                 consistent copy of the database (default: <data>/backups)

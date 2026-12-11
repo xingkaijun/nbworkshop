@@ -1,4 +1,4 @@
-// The employee's files (résumé, certificates, scans…), stored on the NB Workshop server. Replaces HR2's single
+// The employee's files (résumé, certificates, scans…), stored on the NB Workbench server. Replaces HR2's single
 // résumé link and its "Check Server" WebDAV search: the drawer simply lists what is stored for this employee.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, ExternalLink, FileText, Trash2, Upload, X } from 'lucide-react'
@@ -42,7 +42,7 @@ interface Props {
   service: EmployeeFileService
   /** Upload and delete; otherwise the list is read-only. */
   canEdit: boolean
-  /** A résumé link kept from HR2 that points outside NB Workshop (its file was not brought over). */
+  /** A résumé link kept from HR2 that points outside NB Workbench (its file was not brought over). */
   legacyLink?: string
   /** Removes the legacy link from the employee. */
   onClearLegacyLink?: () => void

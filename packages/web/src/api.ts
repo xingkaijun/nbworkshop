@@ -185,7 +185,7 @@ export const api = {
   },
   /** Downloads a stored file (an employee file or a template) given its API path. */
   async download(path: string, fallbackName: string, signal?: AbortSignal): Promise<{ blob: Blob; filename: string }> {
-    if (!/^\/api\/(employees\/[^/]+\/files|contract-templates)\/[^/?#]+$/.test(path)) throw new Error('This is not a file stored in NB Workshop.')
+    if (!/^\/api\/(employees\/[^/]+\/files|contract-templates)\/[^/?#]+$/.test(path)) throw new Error('This is not a file stored in NB Workbench.')
     const response = await request(path, { signal })
     return { blob: await response.blob(), filename: filenameOf(response, fallbackName) }
   },

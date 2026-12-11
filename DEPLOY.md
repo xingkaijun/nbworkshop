@@ -1,5 +1,9 @@
 # 部署与迁移
 
+> 名称:界面上叫 **NB Workbench**,网址 `https://nb.kjxing.com`。内部标识仍是 `nbworkshop`,不要改:
+> kjx-auth 的应用 id(令牌 `aud`)、系统用户和 systemd 服务名、`/opt/nbworkshop`、`/etc/nbworkshop`、`/var/lib/nbworkshop`、
+> 数据库文件 `nbworkshop.sqlite`、备份文件名,以及浏览器本地存储的键。环境变量前缀 `NBW_` 也不变。
+
 ## 1. 在 kjx-auth 登记应用
 
 管理面板 → Apps → New app(或服务器上 `kjx-auth app add`):
@@ -7,13 +11,13 @@
 | 项 | 值 |
 |---|---|
 | id | `nbworkshop`(令牌的 `aud`,创建后不能改) |
-| name | NB Workshop |
-| baseUrl | `https://nbworkshop.kjxing.com` |
+| name | NB Workbench |
+| baseUrl | `https://nb.kjxing.com` |
 | roles | `admin`(管理员:含薪资)、`member`(成员),按权限从高到低排列 |
 | defaultRole | 留空 |
 
 然后在 Users 页给现有 HR2 的用户开通 `nbworkshop`:HR2 的 `admin` 对应 `admin`,`member` 对应 `member`。
-Auth 仓库的发布检查(`deploy/release-canary.py`)把 `nbworkshop` 当作和 HR2 一样的应用:上线后要在 canary 配置里加一行,上线前则需要待上线验收文件。具体写法见 Auth 仓库的 `docs/NBWORKSHOP-INTEGRATION.md`。nginx 站点请用 Auth 仓库里经过测试的模板(`deploy/nginx/nbworkshop.kjxing.com.example.conf`,本仓库 `deploy/nginx/nbworkshop.example.conf` 是同一份):发布检查会静态检查每个反代位置都清除了 Cookie 和 Authorization。
+Auth 仓库的发布检查(`deploy/release-canary.py`)把 `nbworkshop` 当作和 HR2 一样的应用:上线后要在 canary 配置里加一行,上线前则需要待上线验收文件。具体写法见 Auth 仓库的 `docs/NBWORKSHOP-INTEGRATION.md`。nginx 站点请用 Auth 仓库里经过测试的模板(`deploy/nginx/nbworkshop.kjxing.com.example.conf`;本仓库 `deploy/nginx/nbworkshop.example.conf` 与它相同,只是 `server_name` 改成了 `nb.kjxing.com`、`client_max_body_size` 改成了 26m 以容纳 25 MB 的员工文件,Auth 仓库的模板也要同样修改):发布检查会静态检查每个反代位置都清除了 Cookie 和 Authorization。
 
 ## 2. 构建和安装
 
@@ -24,7 +28,7 @@ pnpm build
 
 把仓库放到 `/opt/nbworkshop`,创建不能登录的 `nbworkshop` 用户,复制 `deploy/` 里的三个示例到
 `/etc/nbworkshop/nbworkshop.env`、`/etc/systemd/system/nbworkshop.service`、nginx 的站点目录,
-按本机情况改主机名和端口,再启用服务。Cloudflare 隧道里加一条 `nbworkshop.kjxing.com → http://127.0.0.1:8081`。
+按本机情况改主机名和端口,再启用服务。Cloudflare 隧道里加一条 `nb.kjxing.com → http://127.0.0.1:8081`。
 
 首次启动会自动建库(`/var/lib/nbworkshop/nbworkshop.sqlite`,目录 0700)。
 
@@ -44,7 +48,7 @@ node packages/api/dist/cli.mjs check
 ```
 
 - `import-hr2` 遇到任何一条不合法的记录(员工、子记录、节假日、简历或模板文件)会整体中止并列出原因,不会导入一半。库里已有员工时需要加 `--force`。
-- 带 `--files` 时:员工的简历链接指向的文件如果在文件夹里,会存进 NB Workshop,链接改为站内地址;找不到的会在输出里列出,链接保持原样。文件夹里以 `cont` 开头的 `.docx` 会存为合同模板。不带 `--files` 时简历链接原样保留(仍指向 WebDAV)。
+- 带 `--files` 时:员工的简历链接指向的文件如果在文件夹里,会存进 NB Workbench,链接改为站内地址;找不到的会在输出里列出,链接保持原样。文件夹里以 `cont` 开头的 `.docx` 会存为合同模板。不带 `--files` 时简历链接原样保留(仍指向 WebDAV)。
 - HR2 的 WebDAV 加密备份(`employees.json` 加密版)不能直接导入;请用 HR2 的数据库文件,或先在 HR2 里导出未加密的 JSON。
 - `import-board` 会把旧人员按 `hrEmployeeId`、再按姓名对应到员工;对不上的人员,其排期会被跳过并在命令输出里列出。补录员工后可以再导入一次。
 - 旧看板导出后,导入到现在的看板会**整体替换**看板内容。
@@ -70,6 +74,6 @@ node packages/api/dist/cli.mjs backup /var/backups/nbworkshop
 
 ## 5. 第 2 期(人事)
 
-Directory(卡片 + 员工抽屉)、Attendance(考勤表)、Yearly(年历)、Contracts(合同生成)、Payroll(工资表,仅管理员)、节假日日历都已在 NB Workshop 里,
+Directory(卡片 + 员工抽屉)、Attendance(考勤表)、Yearly(年历)、Contracts(合同生成)、Payroll(工资表,仅管理员)、节假日日历都已在 NB Workbench 里,
 做法与 HR2 相同。合同、请假、加班可以修改,服务器按 HR2 的规则检查(不能超出在职期间、已批准请假不能重叠、每天加班不超过 1 天)。
 工资表在服务器上计算,接口只对管理员开放。HR2 的 WebDAV 同步/备份和浏览器端加密不再需要(数据在服务器上,用第 4 节的备份)。

@@ -1,5 +1,5 @@
 // Holidays and make-up working days, ported from the calendar part of HR2's Settings view (App.tsx).
-// HR2's WebDAV, backup and encryption settings are not needed: NB Workshop keeps its data on the server.
+// HR2's WebDAV, backup and encryption settings are not needed: NB Workbench keeps its data on the server.
 import { useState } from 'react'
 import { Calendar, Filter, Globe, Plus, Trash2, X } from 'lucide-react'
 import { CALENDAR_PRESETS } from '@nbw/shared'

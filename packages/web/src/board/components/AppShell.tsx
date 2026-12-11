@@ -80,7 +80,7 @@ export const AppShell = ({ page, conflictCount, conflictedPeopleCount, outOfWind
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `nbworkshop-board-${todayIso()}.json`
+    anchor.download = `nbworkbench-board-${todayIso()}.json`
     anchor.click()
     URL.revokeObjectURL(url)
     flash('Board exported')

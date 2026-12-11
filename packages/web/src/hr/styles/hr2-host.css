@@ -1,10 +1,10 @@
 /*
- * NB Workshop host adjustments for the HR pages ported from HR2 (scoped under .hr2 like the other files here).
- * HR2 drew its own banner and page padding; inside NB Workshop the shell provides both.
+ * NB Workbench host adjustments for the HR pages ported from HR2 (scoped under .hr2 like the other files here).
+ * HR2 drew its own banner and page padding; inside NB Workbench the shell provides both.
  */
 .nbins-hr { min-height: 0; padding: 0; gap: 0; background: transparent; }
 .nbins-hr::before { display: none; }
-/* Drawers and dialogs sit above NB Workshop's sticky banner (z-index 60). */
+/* Drawers and dialogs sit above NB Workbench's sticky banner (z-index 60). */
 .drawerOverlay, .modalOverlay { z-index: 70; }
 .hr-hero { padding-top: 28px; }
 

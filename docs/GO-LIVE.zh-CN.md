@@ -1,4 +1,4 @@
-# NB Workshop 上线步骤（交给运维智能体执行）
+# NB Workbench 上线步骤（交给运维智能体执行）
 
 > 按顺序执行。每一步末尾的 **检查** 必须通过才能进入下一步；不通过就停下，把输出交给负责人，不要自行绕过。
 > 规则：
@@ -33,15 +33,15 @@
 
 ```bash
 runuser -u kjxauth -- env KJX_ENV_FILE=/etc/kjx-auth/kjx-auth.env node /opt/kjx-auth/dist/cli.mjs app add nbworkshop \
-  --name "NB Workshop" \
-  --url https://nbworkshop.kjxing.com \
+  --name "NB Workbench" \
+  --url https://nb.kjxing.com \
   --roles '[{"id":"admin","label":"Administrator","description":"Sees and edits salary and evaluations; everything a member can do"},{"id":"member","label":"Member","description":"Edits employees, ships and assignments; cannot see salary or evaluations"}]'
 runuser -u kjxauth -- env KJX_ENV_FILE=/etc/kjx-auth/kjx-auth.env node /opt/kjx-auth/dist/cli.mjs app list
 ```
 
 不要设置 `--default-role`。
 
-**检查**：`app list` 里有 `nbworkshop`，地址 `https://nbworkshop.kjxing.com`，角色依次是 `admin`、`member`，授权人数 0。
+**检查**：`app list` 里有 `nbworkshop`，地址 `https://nb.kjxing.com`，角色依次是 `admin`、`member`，授权人数 0。
 
 ---
 
@@ -89,7 +89,7 @@ install -d -o nbworkshop -g nbworkshop -m 700 /var/lib/nbworkshop
 ```
 
 检查 `/etc/nbworkshop/nbworkshop.env` 里的这几项：
-- `NBW_ORIGIN=https://nbworkshop.kjxing.com`
+- `NBW_ORIGIN=https://nb.kjxing.com`
 - `NBW_PORT=8791`
 - `NBW_DATA_DIR=/var/lib/nbworkshop`
 - `NBW_DIST_DIR=/opt/nbworkshop/packages/web/dist`
@@ -130,15 +130,15 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8791/api/session
 
 ## 第 6 步：nginx 站点
 
-使用仓库里的模板。它与 kjx-auth 仓库里经过测试的模板 `deploy/nginx/nbworkshop.kjxing.com.example.conf` 是同一份。
+使用仓库里的模板。它与 kjx-auth 仓库里经过测试的模板 `deploy/nginx/nbworkshop.kjxing.com.example.conf` 相同，只有两处不同：`server_name nb.kjxing.com`，以及 `client_max_body_size 26m`（员工文件最大 25 MB）。
 
 ```bash
 cp /opt/nbworkshop/deploy/nginx/nbworkshop.example.conf /etc/nginx/sites-available/nbworkshop
 ln -s /etc/nginx/sites-available/nbworkshop /etc/nginx/sites-enabled/nbworkshop
 nginx -t && systemctl reload nginx
-curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: nbworkshop.kjxing.com' -H 'Accept: application/json' http://127.0.0.1:8081/api/session
-curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: nbworkshop.kjxing.com' http://127.0.0.1:8081/
-curl -s -H 'Host: nbworkshop.kjxing.com' -H 'X-Auth-Token: forged' -H 'Accept: application/json' http://127.0.0.1:8081/api/session
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: nb.kjxing.com' -H 'Accept: application/json' http://127.0.0.1:8081/api/session
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: nb.kjxing.com' http://127.0.0.1:8081/
+curl -s -H 'Host: nb.kjxing.com' -H 'X-Auth-Token: forged' -H 'Accept: application/json' http://127.0.0.1:8081/api/session
 ```
 
 `snippets/kjx-auth.conf` 和 `conf.d/kjx-auth-map.conf` 是 PAhub/nbins 接入时已经装好的，不要重装。
@@ -155,20 +155,20 @@ curl -s -H 'Host: nbworkshop.kjxing.com' -H 'X-Auth-Token: forged' -H 'Accept: a
 
 1. 备份 `/etc/cloudflared-sgp0-cf/config.yml`。在 `ingress` 列表里，**最后那条兜底规则之前**，加入：
    ```yaml
-   - hostname: nbworkshop.kjxing.com
+   - hostname: nb.kjxing.com
      service: http://127.0.0.1:8081
    ```
    同一隧道上的其他主机名一律不要动。
 2. 校验后重启隧道：
    ```bash
    cloudflared --config /etc/cloudflared-sgp0-cf/config.yml ingress validate
-   cloudflared --config /etc/cloudflared-sgp0-cf/config.yml ingress rule https://nbworkshop.kjxing.com/
+   cloudflared --config /etc/cloudflared-sgp0-cf/config.yml ingress rule https://nb.kjxing.com/
    systemctl restart cloudflared-sgp0-cf
    curl -s 127.0.0.1:18082/ready
    ```
-3. **【负责人】** 在 Cloudflare 的 `kjxing.com` 区域新增 CNAME：`nbworkshop` → `<隧道 id>.cfargotunnel.com`，开启代理（橙云），和 `pahub` 的那条一样。
+3. **【负责人】** 在 Cloudflare 的 `kjxing.com` 区域新增 CNAME：`nb` → `<隧道 id>.cfargotunnel.com`，开启代理（橙云），和 `pahub` 的那条一样。
 
-**检查**：`ingress rule` 显示匹配到 `127.0.0.1:8081`；`/ready` 含 `readyConnections`。在外网浏览器打开 https://nbworkshop.kjxing.com，会跳到 Auth 登录页。
+**检查**：`ingress rule` 显示匹配到 `127.0.0.1:8081`；`/ready` 含 `readyConnections`。在外网浏览器打开 https://nb.kjxing.com，会跳到 Auth 登录页。
 
 ---
 
@@ -176,7 +176,7 @@ curl -s -H 'Host: nbworkshop.kjxing.com' -H 'X-Auth-Token: forged' -H 'Accept: a
 
 此时库是空的，先只验证登录和角色：
 
-1. 用 **admin** 账号打开 https://nbworkshop.kjxing.com：能进入，右上角显示 `<名字> · Admin`。
+1. 用 **admin** 账号打开 https://nb.kjxing.com：能进入，右上角显示 `<名字> · Admin`。
 2. 用 **member** 账号：能进入，右上角显示 `· Member`。
 3. 用一个**没有** nbworkshop 角色的账号：被拒绝，跳到 Auth 的 "No access" 页面。
 4. 点右上角退出：回到 Auth，再打开 nbworkshop 要求重新登录。
@@ -265,15 +265,15 @@ kjx-auth 每次发布前都会跑 `deploy/release-canary.py`。`xingkaijun/auth`
 
 正确顺序如下：
 
-1. **先完成 NB Workshop 上线**（确保上面第 1～9 步已全部通过，且第 2 步已为既有合成账号开通 `nbworkshop` 的 `member` 角色）。
+1. **先完成 NB Workbench 上线**（确保上面第 1～9 步已全部通过，且第 2 步已为既有合成账号开通 `nbworkshop` 的 `member` 角色）。
 2. **更新 `/etc/kjx-auth/release-canary.json`（root 所有、权限 0600）**：
    - 用第 2 步复用的既有合成账号，按 kjx-auth 部署手册第 3 条的方法刷新一个**新鲜短期会话**更新顶层 `cookie`；
    - 在 `apps` 里加入下面这一行，`expected` 填这个既有合成账号的用户 id（若已上线的 `hr2` 之前仍在待上线状态，同步将 `hr2` 移入 `apps`，并删掉 `hr2_pending` 与 `/etc/kjx-auth/hr2-pending-acceptance.json`）：
    ```json
-   "nbworkshop": {"host":"nbworkshop.kjxing.com","path":"/api/session","field":["user","id"],"expected":"<既有合成账号的用户 id>"}
+   "nbworkshop": {"host":"nb.kjxing.com","path":"/api/session","field":["user","id"],"expected":"<既有合成账号的用户 id>"}
    ```
 3. **再推送并合并 PR #1**：合并到 `main` 后会自动触发 CI 部署并立即用上述配置执行新版 `release-canary.py`。
-4. **备选分支（若 NB Workshop 暂不上线又要合入 PR #1）**：合并前须先在 SGP0 创建 `/etc/kjx-auth/autodeploy.disabled` 暂停自动部署，待按 Auth 仓库 `docs/NBWORKSHOP-INTEGRATION.md` 第 5 节准备好对应构建的待上线验收文件（`/etc/kjx-auth/nbworkshop-pending-acceptance.json` 与 `"nbworkshop_pending": true`）后，再手动执行部署或删除暂停标记恢复自动部署，不要把检查删掉。
+4. **备选分支（若 NB Workbench 暂不上线又要合入 PR #1）**：合并前须先在 SGP0 创建 `/etc/kjx-auth/autodeploy.disabled` 暂停自动部署，待按 Auth 仓库 `docs/NBWORKSHOP-INTEGRATION.md` 第 5 节准备好对应构建的待上线验收文件（`/etc/kjx-auth/nbworkshop-pending-acceptance.json` 与 `"nbworkshop_pending": true`）后，再手动执行部署或删除暂停标记恢复自动部署，不要把检查删掉。
 
 **检查**：那次 Auth 发布的输出里有 `Verified downstream identity: … nbworkshop`。
 
@@ -298,7 +298,7 @@ kjx-auth 每次发布前都会跑 `deploy/release-canary.py`。`xingkaijun/auth`
 
 - **HR2 继续运行，不要下线。**
 - 员工资料以 HR2 为准。HR2 里有改动后，重做第 0 步第 3 项（备份 HR2）和 9.3（加 `--force`），把员工同步过来。同步不会动看板和船舶资料，排期也不会丢。
-  - 注意：这样同步会用 HR2 的数据覆盖员工的资料、合同、请假、加班、薪资和评估。在 NB Workshop 里改的员工资料会被覆盖。并行期内员工资料请只在 HR2 里改。
-- 看板、船期和船舶资料以 NB Workshop 为准，旧调配台停止使用。确认无误一周后，停用 Cloudflare Pages 项目 `shipyard-resource-board`，并把 `project_resources` 仓库归档。
+  - 注意：这样同步会用 HR2 的数据覆盖员工的资料、合同、请假、加班、薪资和评估。在 NB Workbench 里改的员工资料会被覆盖。并行期内员工资料请只在 HR2 里改。
+- 看板、船期和船舶资料以 NB Workbench 为准，旧调配台停止使用。确认无误一周后，停用 Cloudflare Pages 项目 `shipyard-resource-board`，并把 `project_resources` 仓库归档。
 
 第 2 期把考勤、合同等搬过来以后，再安排 HR2 下线。
