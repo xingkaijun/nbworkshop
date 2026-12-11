@@ -44,4 +44,4 @@ pnpm e2e:server  # 另一个终端:真实服务 + 假 Auth(端口 8790)
 CHROME_PATH=/path/to/chrome pnpm e2e
 ```
 
-部署、Auth 登记和从 HR2 迁移数据见 [DEPLOY.md](DEPLOY.md)。
+部署、Auth 登记和从 HR2 迁移数据见 [DEPLOY.md](DEPLOY.md)；按顺序执行的上线清单见 [docs/GO-LIVE.zh-CN.md](docs/GO-LIVE.zh-CN.md)。

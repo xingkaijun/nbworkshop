@@ -86,16 +86,27 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean } = 
         seen.add(id);
         const core = parseEmployeeCore(e, id);
         const extra = Object.fromEntries(Object.entries(e).filter(([key]) => !CORE_FIELDS.has(key)));
-        db.prepare('DELETE FROM employees WHERE id = ?').run(id); // cascades to records
+        // Upsert, never delete: assignments refer to the employee id, and deleting would break them.
+        // A re-import replaces the HR2 fields and bumps the version, so an edit open in the browser
+        // gets a version conflict instead of silently overwriting the imported values.
         db.prepare(
           `INSERT INTO employees (id, full_name, photo_url, phone, email, personal_email, birthday, address, door_card_number, id_number, passport,
             annual_leave_entitlement, project_id, department, position, status, joining_date, resignation_date, employment_breaks, resume_url,
-            extra, version, created_at, updated_at, updated_by) VALUES (${new Array(25).fill('?').join(',')})`,
+            extra, version, created_at, updated_at, updated_by) VALUES (${new Array(25).fill('?').join(',')})
+           ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, photo_url=excluded.photo_url, phone=excluded.phone, email=excluded.email,
+             personal_email=excluded.personal_email, birthday=excluded.birthday, address=excluded.address, door_card_number=excluded.door_card_number,
+             id_number=excluded.id_number, passport=excluded.passport, annual_leave_entitlement=excluded.annual_leave_entitlement,
+             project_id=excluded.project_id, department=excluded.department, position=excluded.position, status=excluded.status,
+             joining_date=excluded.joining_date, resignation_date=excluded.resignation_date, employment_breaks=excluded.employment_breaks,
+             resume_url=excluded.resume_url, extra=excluded.extra, version=employees.version + 1, updated_at=excluded.updated_at,
+             updated_by=excluded.updated_by`,
         ).run(
           id, core.fullName, core.photoUrl, core.phone, core.email, core.personalEmail, core.birthday, core.address, core.doorCardNumber, core.idNumber,
           core.passport, core.annualLeaveEntitlement, core.projectId, core.department, core.position, core.status, core.joiningDate, core.resignationDate,
           JSON.stringify(core.employmentBreaks), core.resumeUrl, JSON.stringify(extra), 1, now, now, SYSTEM_USER.id,
         );
+        db.prepare('DELETE FROM employee_records WHERE employee_id = ?').run(id);
+        db.prepare('DELETE FROM employee_admin_records WHERE employee_id = ?').run(id);
         for (const [field, kind] of CHILD_FIELDS) {
           const list = parseRecords(kind, e[field] ?? []);
           const table = isAdminKind(kind) ? 'employee_admin_records' : 'employee_records';
