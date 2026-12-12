@@ -28,21 +28,23 @@ export function checkAttendance(previous: AttendanceSubject | undefined, next: A
     }
   };
   const previousLeaves = new Map(previous?.leaves.map((r) => [r.id, r]));
-  const approved: { start: string; end: string; changed: boolean }[] = [];
+  const approved: { start: string; end: string; half?: string; changed: boolean }[] = [];
   for (const row of next.leaves) {
     const old = previousLeaves.get(row.id);
-    const changed = !old || old.startDate !== row.startDate || old.endDate !== row.endDate || old.status !== row.status;
+    const changed = !old || old.startDate !== row.startDate || old.endDate !== row.endDate || old.status !== row.status || old.half !== row.half;
     inRange(changed, row.startDate, row.endDate);
-    if (row.status === 'Approved') approved.push({ start: row.startDate, end: row.endDate, changed });
+    if (row.status === 'Approved') approved.push({ start: row.startDate, end: row.endDate, half: row.half, changed });
   }
   if (approved.some((r) => r.changed)) {
+    // Sweep by start date; a morning and an afternoon half of the same date do not overlap.
     approved.sort((a, b) => a.start.localeCompare(b.start));
-    let maxEnd = '';
-    let maxChangedEnd = '';
+    const clash = (a: (typeof approved)[number], b: (typeof approved)[number]) =>
+      a.start <= b.end && b.start <= a.end && !(a.half && b.half && a.half !== b.half);
+    const open: (typeof approved)[number][] = [];
     for (const row of approved) {
-      if ((row.changed ? maxEnd : maxChangedEnd) >= row.start) throw new ValidationError('approved_leave_overlap');
-      if (row.end > maxEnd) maxEnd = row.end;
-      if (row.changed && row.end > maxChangedEnd) maxChangedEnd = row.end;
+      for (let i = open.length - 1; i >= 0; i--) if (open[i].end < row.start) open.splice(i, 1);
+      if (open.some((o) => (o.changed || row.changed) && clash(o, row))) throw new ValidationError('approved_leave_overlap');
+      open.push(row);
     }
   }
   const oldOT = new Map(previous?.overtime.map((r) => [r.id, r]));

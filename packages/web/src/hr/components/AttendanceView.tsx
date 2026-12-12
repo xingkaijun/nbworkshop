@@ -4,8 +4,30 @@ import type { Employee, Holiday, WorkingDay } from '../types';
 import { Printer, Download } from 'lucide-react';
 import { MonthToolbar } from './MonthToolbar';
 import { APP_LOGO_URL } from '../types';
-import { attendanceCsvName, employeeOverlapsMonth, findApprovedLeaveOnDate, isEffectiveOffDay, isEmployeeActiveOnDate, isHoliday, toLocalDateString, type LeaveRecord } from '@nbw/shared';
+import { attendanceCsvName, employeeOverlapsMonth, isEffectiveOffDay, isEmployeeActiveOnDate, isHoliday, leaveHalvesOnDate, toLocalDateString, type DayHalf, type LeaveRecord } from '@nbw/shared';
 import { printA3Landscape } from '../utils/print';
+import { LeavePicker, type LeaveType } from './LeavePicker';
+
+/** What half a working day is: at work (x) or a kind of leave. */
+type Part = 'x' | 'AL' | 'CL' | 'SL' | 'L';
+interface DayStatus { code: string; color: string; am?: Part; pm?: Part; half?: boolean }
+
+const LEAVE_CODE: Record<LeaveType, Part> = { Annual: 'AL', Casual: 'CL', Sick: 'SL', Unpaid: 'L', Other: 'L' };
+const PRINT_COLOR: Record<Part, string> = {
+  x: 'text-slate-900 font-bold',
+  AL: 'bg-green-50 text-green-700',
+  CL: 'bg-yellow-50 text-yellow-700',
+  SL: 'bg-red-50 text-red-700',
+  L: 'bg-slate-100 text-slate-600',
+};
+const PART_NAME: Record<Part, string> = { x: 'present', AL: 'annual leave', CL: 'casual leave', SL: 'sick leave', L: 'other leave' };
+
+/** Day totals can be halves: 1.5 rather than 1.5000001, and a dash for none. */
+const fmtDays = (n: number) => (n ? String(n) : '–');
+
+const newLeaveId = () => `L-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`;
+
+interface PickerState { emp: Employee; date: string; am?: LeaveType; pm?: LeaveType; top: number; left: number; anchor: HTMLElement }
 
 interface AttendanceViewProps {
   employees: Employee[];
@@ -22,7 +44,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
   });
   const [selectedProject, setSelectedProject] = useState<string>('All');
 
-  const [editMode, setEditMode] = useState(false);
+  const [picker, setPicker] = useState<PickerState | null>(null);
   const projects = useMemo(() => {
     const projectSet = new Set(employees.map(e => e.projectId).filter(Boolean));
     return ['All', ...Array.from(projectSet)];
@@ -46,7 +68,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
     return Array.from({ length: daysInMonth }, (_, i) => new Date(year, month - 1, i + 1));
   }, [selectedMonth, daysInMonth]);
 
-  const getDayStatus = (emp: Employee, date: Date) => {
+  /** Code, print colour and what the morning and afternoon are (x = at work). Off days have no halves. */
+  const getDayStatus = (emp: Employee, date: Date): DayStatus => {
     const dateStr = toLocalDateString(date);
     const joiningDate = emp.joiningDate || '2022-01-01';
 
@@ -60,84 +83,71 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
       return { code: 'W', color: 'bg-slate-50 text-slate-400' };
     }
 
-    const leave = findApprovedLeaveOnDate(emp, dateStr);
-
-    if (leave) {
-      if (leave.type === 'Annual') return { code: 'AL', color: 'bg-green-50 text-green-700' };
-      if (leave.type === 'Casual') return { code: 'CL', color: 'bg-yellow-50 text-yellow-700' };
-      if (leave.type === 'Sick') return { code: 'SL', color: 'bg-red-50 text-red-700' };
-      return { code: 'L', color: 'bg-slate-100 text-slate-600' };
-    }
-
-    if (dateStr === joiningDate) return { code: 'J', color: 'bg-teal-100 text-teal-800 font-bold' };
-    return { code: 'x', color: 'text-slate-900 font-bold' };
+    const { AM, PM } = leaveHalvesOnDate(emp, dateStr);
+    const am: Part = AM ? LEAVE_CODE[AM.type] : 'x';
+    const pm: Part = PM ? LEAVE_CODE[PM.type] : 'x';
+    const leaveCode = am !== 'x' ? am : pm;
+    const color = PRINT_COLOR[leaveCode];
+    if (am === pm) return { code: am === 'x' && dateStr === joiningDate ? 'J' : am, color, am, pm };
+    // Half a day of leave: "½SL"; two different halves: "SL/CL" (morning first).
+    return { code: am === 'x' || pm === 'x' ? `½${leaveCode}` : `${am}/${pm}`, color, am, pm, half: true };
   };
 
   const calculateStats = (emp: Employee) => {
-    let worked = 0;
-    let al = 0;
-    let cl = 0;
-    let sl = 0;
+    const total = { x: 0, AL: 0, CL: 0, SL: 0, L: 0 } as Record<Part, number>;
     let totalWorkingDays = 0;
 
     datesOfMonth.forEach(date => {
       const dateStr = toLocalDateString(date);
       if (!isEmployeeActiveOnDate(emp, dateStr) || isEffectiveOffDay(date, holidays, workingDays)) return;
       totalWorkingDays++;
-      const { code } = getDayStatus(emp, date);
-      if (code === 'x' || code === 'J') worked++;
-      if (code === 'AL') al++;
-      if (code === 'CL') cl++;
-      if (code === 'SL') sl++;
+      const { am, pm } = getDayStatus(emp, date);
+      if (am) total[am] += 0.5;
+      if (pm) total[pm] += 0.5;
     });
 
+    const { x: worked, AL: al, CL: cl, SL: sl } = total;
     const rate = totalWorkingDays > 0 ? Math.round(((worked + al + sl) / totalWorkingDays) * 100) : 0;
     return { worked, al, cl, sl, rate };
   };
 
-  const handleToggleStatus = (emp: Employee, date: Date) => {
-    if (!onUpdate || !editMode) return;
-    const dateStr = toLocalDateString(date);
+  /** Records on this date the register cannot change: longer or pending leave. */
+  const blockedLeave = (emp: Employee, dateStr: string) =>
+    (emp.leaves || []).some(l => dateStr >= l.startDate && dateStr <= l.endDate && (l.status !== 'Approved' || l.startDate !== l.endDate));
 
-    const newLeaves = [...(emp.leaves || [])];
-    const covering = newLeaves.filter(l => dateStr >= l.startDate && dateStr <= l.endDate);
-    if (covering.length > 1 || covering.some(l => l.status !== 'Approved' || !['Annual', 'Casual', 'Sick'].includes(l.type))) {
-      alert('This date has an existing leave record outside the quick-edit cycle. Please review it in employee details.');
+  const openPicker = (emp: Employee, date: Date, target: HTMLElement) => {
+    if (!onUpdate) return;
+    const dateStr = toLocalDateString(date);
+    if (blockedLeave(emp, dateStr)) {
+      alert('This date is part of a longer or pending leave record. Change it in the employee details (Attendance tab).');
       return;
     }
-    const existingIndex = newLeaves.findIndex(
-      l => l.status === 'Approved' && dateStr >= l.startDate && dateStr <= l.endDate
-    );
+    const { AM, PM } = leaveHalvesOnDate(emp, dateStr);
+    const rect = target.getBoundingClientRect();
+    setPicker({ emp, date: dateStr, am: AM?.type, pm: PM?.type, top: rect.bottom + 6, left: rect.left + rect.width / 2, anchor: target });
+  };
 
-    if (existingIndex >= 0) {
-      const leave = newLeaves[existingIndex];
-
-      if (leave.startDate !== leave.endDate) {
-        alert('Cannot toggle multi-day leave from this view. Please edit in details.');
-        return;
-      }
-
-      if (leave.type === 'Annual') {
-        newLeaves[existingIndex] = { ...leave, type: 'Casual' } as LeaveRecord;
-      } else if (leave.type === 'Casual') {
-        newLeaves[existingIndex] = { ...leave, type: 'Sick' } as LeaveRecord;
-      } else {
-        newLeaves.splice(existingIndex, 1);
-      }
-    } else {
-      const newId = `L-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`;
-      newLeaves.push({
-        id: newId,
-        type: 'Annual',
-        startDate: dateStr,
-        endDate: dateStr,
-        days: 1,
-        status: 'Approved'
-      });
-    }
-
+  /** Rewrites the single-day leave of the date so that the chosen part (whole day or one half) is `type` (undefined = at work). */
+  const applyChoice = (emp: Employee, dateStr: string, part: 'day' | DayHalf, type: LeaveType | undefined) => {
+    if (!onUpdate) return;
+    const leaves = emp.leaves || [];
+    const isSingle = (l: LeaveRecord) => l.status === 'Approved' && l.startDate === dateStr && l.endDate === dateStr;
+    const singles = leaves.filter(isSingle);
+    const { AM, PM } = leaveHalvesOnDate({ leaves: singles }, dateStr);
+    const next = { AM: part === 'PM' ? AM?.type : type, PM: part === 'AM' ? PM?.type : type };
+    const wanted: { type: LeaveType; half?: DayHalf }[] =
+      next.AM === next.PM ? (next.AM ? [{ type: next.AM }] : []) : (['AM', 'PM'] as const).flatMap(h => (next[h] ? [{ type: next[h]!, half: h }] : []));
+    // Keep ids of records that stay the same so the activity log only shows real changes.
+    const unused = [...singles];
+    const rebuilt = wanted.map(({ type, half }): LeaveRecord => {
+      const i = unused.findIndex(l => l.type === type && l.half === half);
+      if (i >= 0) return unused.splice(i, 1)[0];
+      return { id: newLeaveId(), type, startDate: dateStr, endDate: dateStr, days: half ? 0.5 : 1, status: 'Approved', ...(half ? { half } : {}) };
+    });
+    setPicker(null);
+    if (!unused.length && rebuilt.length === singles.length) return; // nothing changed
     // Saved straight away (NB Workbench has no "Save to server" draft); a refusal is shown above the page.
-    onUpdate({ ...emp, leaves: newLeaves }).catch(() => undefined);
+    onUpdate({ ...emp, leaves: [...leaves.filter(l => !isSingle(l)), ...rebuilt] }).catch(() => undefined);
   };
 
   const handleExportCSV = () => {
@@ -182,8 +192,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
   const workingDayCount = datesOfMonth.filter(d => !isEffectiveOffDay(d, holidays, workingDays)).length;
   const avgRate = rows.length ? Math.round(rows.reduce((s, r) => s + r.stats.rate, 0) / rows.length) : 0;
   const leaveTotals = rows.reduce((t, r) => ({ al: t.al + r.stats.al, cl: t.cl + r.stats.cl, sl: t.sl + r.stats.sl }), { al: 0, cl: 0, sl: 0 });
-  const cellClass = (code: string, inactive: boolean) =>
-    inactive ? 'is-out' : ({ x: 'is-x', J: 'is-j', H: 'is-h', W: 'is-w', AL: 'is-al', CL: 'is-cl', SL: 'is-sl', L: 'is-l' } as Record<string, string>)[code] || '';
+  const CELL_CLASS: Record<string, string> = { x: 'is-x', J: 'is-j', H: 'is-h', W: 'is-w', AL: 'is-al', CL: 'is-cl', SL: 'is-sl', L: 'is-l' };
+  /** Half days take the colour of their leave (the morning's when both halves are leave). */
+  const cellClass = (status: DayStatus, inactive: boolean) => {
+    if (inactive) return 'is-out';
+    if (!status.half) return CELL_CLASS[status.code] || '';
+    return `${CELL_CLASS[status.am !== 'x' ? status.am! : status.pm!]} is-half`;
+  };
   const initialsOf = (n: string) => n.split(' ').map(w => w[0]).slice(0, 2).join('');
 
   return (
@@ -196,7 +211,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
         project={selectedProject}
         onProject={setSelectedProject}
         actions={<>
-          {onUpdate && <button type="button" aria-pressed={editMode} onClick={() => setEditMode(v => !v)} className="hr-btn ghost">{editMode ? 'Finish editing attendance' : 'Edit attendance'}</button>}
           <button onClick={handleExportCSV} className="hr-btn ghost"><Download /> Export CSV</button>
           <button onClick={handlePrint} className="hr-btn"><Printer /> Print</button>
         </>}
@@ -234,6 +248,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
           <span><i className="att-cell is-al">AL</i>Annual</span>
           <span><i className="att-cell is-cl">CL</i>Casual</span>
           <span><i className="att-cell is-sl">SL</i>Sick</span>
+          <span><i className="att-cell is-l">L</i>Unpaid / other</span>
+          <span><i className="att-cell is-sl is-half">½SL</i>Half day</span>
           <span><i className="att-cell is-h">H</i>Holiday</span>
           <span><i className="att-cell is-w">W</i>Weekend</span>
           <span><i className="att-cell is-j">J</i>Joined</span>
@@ -274,28 +290,36 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
                     const status = getDayStatus(emp, date);
                     const off = isEffectiveOffDay(date, holidays, workingDays);
                     const inactive = status.code === '' ;
-                    const isActionable = Boolean(onUpdate) && editMode && !off && status.code !== '' && status.code !== 'J';
-                    const isToday = toLocalDateString(date) === todayStr;
+                    // Any working day in employment, the joining day included (it is a working day too).
+                    const isActionable = Boolean(onUpdate) && !off && status.code !== '';
+                    const dateStr = toLocalDateString(date);
+                    const isToday = dateStr === todayStr;
+                    const describe = status.am && status.am !== status.pm
+                      ? `morning ${PART_NAME[status.am]}, afternoon ${PART_NAME[status.pm!]}`
+                      : status.code === 'J' ? 'joining day, present' : PART_NAME[status.am ?? 'x'];
+                    const isOpen = picker?.emp.id === emp.id && picker.date === dateStr;
                     return (
                       <td key={date.getDate()} className={`${off ? 'is-off' : ''} ${isToday ? 'is-today' : ''}`}>
                         {isActionable ? (
                           <button
                             type="button"
-                            className={`att-cell ${cellClass(status.code, inactive)}`}
-                            onClick={() => handleToggleStatus(emp, date)}
-                            aria-label={`${emp.fullName}, ${toLocalDateString(date)}: ${status.code}. Cycle attendance`}
-                            title="Click to cycle: present → AL → CL → SL → present"
+                            className={`att-cell ${cellClass(status, inactive)}`}
+                            onClick={(e) => (isOpen ? setPicker(null) : openPicker(emp, date, e.currentTarget))}
+                            aria-label={`${emp.fullName}, ${dateStr}: ${describe}. Change attendance`}
+                            aria-haspopup="dialog"
+                            aria-expanded={isOpen}
+                            title={`${describe}. Click to change`}
                           >{status.code}</button>
                         ) : (
-                          <span className={`att-cell ${cellClass(status.code, inactive)}`}>{status.code}</span>
+                          <span className={`att-cell ${cellClass(status, inactive)}`} title={status.half ? describe : undefined}>{status.code}</span>
                         )}
                       </td>
                     );
                   })}
                   <td className="att-sum"><b>{stats.worked}</b></td>
-                  <td className="att-sum">{stats.al || '–'}</td>
-                  <td className="att-sum">{stats.cl || '–'}</td>
-                  <td className="att-sum">{stats.sl || '–'}</td>
+                  <td className="att-sum">{fmtDays(stats.al)}</td>
+                  <td className="att-sum">{fmtDays(stats.cl)}</td>
+                  <td className="att-sum">{fmtDays(stats.sl)}</td>
                   <td className="att-rate-col">
                     <span className={`att-rate ${stats.rate >= 95 ? 'ok' : stats.rate >= 80 ? 'warn' : 'bad'}`}>
                       <i style={{ width: `${stats.rate}%` }} />
@@ -310,8 +334,21 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
             </tbody>
           </table>
         </div>
-        <p className="att-foot">Rate = (worked + AL + SL) ÷ scheduled working days during employment.{onUpdate && (editMode ? ' Click a weekday cell to cycle leave; each change is saved right away.' : ' Choose Edit attendance to change a weekday.')}</p>
+        <p className="att-foot">Rate = (worked + AL + SL) ÷ scheduled working days during employment; a half day counts 0.5.{onUpdate && ' Click a working-day cell to set the whole day, the morning or the afternoon; each change is saved right away.'}</p>
       </div>
+
+      {picker && onUpdate && (
+        <LeavePicker
+          title={`${picker.emp.fullName} · ${picker.date}`}
+          am={picker.am}
+          pm={picker.pm}
+          top={picker.top}
+          left={picker.left}
+          anchor={picker.anchor}
+          onChoose={(part, type) => applyChoice(picker.emp, picker.date, part, type)}
+          onClose={() => setPicker(null)}
+        />
+      )}
 
       <div className="hidden print:block">
         <div className="print:w-full min-w-max">
@@ -428,6 +465,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
             <span>CL=Casual Leave</span>
             <span className="text-gray-300">|</span>
             <span>SL=Sick Leave</span>
+            <span className="text-gray-300">|</span>
+            <span>L=Unpaid/Other Leave</span>
+            <span className="text-gray-300">|</span>
+            <span>½=Half Day (A/B = morning/afternoon)</span>
             <span className="text-gray-300">|</span>
             <span><strong>x</strong>=Present</span>
             <span className="text-gray-300">|</span>

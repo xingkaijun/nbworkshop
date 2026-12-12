@@ -23,3 +23,17 @@
 .dx-file-error { margin: 10px 0 0; font-size: 12.5px; color: var(--hr-bad); }
 .dx-file-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--hr-line-2); }
 .dx-file-hint { font-size: 11.5px; color: var(--hr-muted); }
+
+/* Attendance register: half days and the status menu opened from a cell. */
+.att-cell.is-half { font-size: 8.5px; letter-spacing: -0.03em; background-image: linear-gradient(135deg, transparent 0 55%, rgba(255, 255, 255, 0.75) 55%); }
+.att-pick { position: fixed; z-index: 75; width: 260px; padding: 12px; border-radius: 14px; border: 1px solid var(--hr-line-2); background: #fff; box-shadow: 0 24px 60px -18px rgba(15, 23, 42, 0.4); }
+.att-pick-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--hr-ink); }
+.att-pick-now { margin: 2px 0 10px; font-size: 11.5px; color: var(--hr-muted); }
+.att-pick-parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; margin-bottom: 8px; border-radius: 999px; border: 1px solid var(--hr-line-2); }
+.att-pick-parts button { height: 26px; border: 0; border-radius: 999px; background: transparent; font-size: 11.5px; font-weight: 600; color: var(--hr-ink-2); cursor: pointer; }
+.att-pick-parts button[aria-pressed='true'] { background: var(--hr-ink); color: #fff; }
+.att-pick-list { display: flex; flex-direction: column; gap: 2px; }
+.att-pick-option { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; border: 0; border-radius: 9px; background: transparent; text-align: left; font-size: 12.5px; color: var(--hr-ink); cursor: pointer; }
+.att-pick-option:hover, .att-pick-option:focus-visible { background: var(--hr-well); outline: none; }
+.att-pick-option[aria-pressed='true'] { background: var(--hr-accent-soft); font-weight: 600; }
+.att-pick-option .att-cell { flex: none; }

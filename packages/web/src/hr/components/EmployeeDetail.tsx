@@ -266,23 +266,28 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
   // Leave Logic
   const handleAddLeave = () => {
     if (isReadOnly) return;
-    if (!newLeave.startDate || !newLeave.endDate || newLeave.endDate < newLeave.startDate || !newLeave.type) {
+    const half = newLeave.half;
+    // A half day is one date: the end date follows the start date.
+    const endDate = half ? newLeave.startDate : newLeave.endDate;
+    if (!newLeave.startDate || !endDate || endDate < newLeave.startDate || !newLeave.type) {
       alert("Enter a leave type and an end date on or after the start.");
       return;
     }
-    if (!employmentRangeIsActive(formData, newLeave.startDate, newLeave.endDate)) { alert("Leave must be within the employment period."); return; }
-    if (formData.leaves.some(leave => leave.status === 'Approved' && leave.startDate <= newLeave.endDate! && newLeave.startDate! <= leave.endDate)) { alert("There is already approved leave in this period."); return; }
+    if (!employmentRangeIsActive(formData, newLeave.startDate, endDate)) { alert("Leave must be within the employment period."); return; }
+    // The morning and the afternoon of one date may each have their own half-day leave.
+    if (formData.leaves.some(leave => leave.status === 'Approved' && leave.startDate <= endDate && newLeave.startDate! <= leave.endDate && !(half && leave.half && leave.half !== half))) { alert("There is already approved leave in this period."); return; }
     const start = new Date(newLeave.startDate);
-    const end = new Date(newLeave.endDate);
+    const end = new Date(endDate);
     const diffTime = end.getTime() - start.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
     const record: LeaveRecord = {
       id: Date.now().toString(),
       type: newLeave.type ?? 'Annual',
       startDate: newLeave.startDate,
-      endDate: newLeave.endDate,
-      days: diffDays,
-      status: 'Approved'
+      endDate,
+      days: half ? 0.5 : diffDays,
+      status: 'Approved',
+      ...(half ? { half } : {}),
     };
     const updatedEmployee = { ...formData, leaves: [...formData.leaves, record] };
     void onUpdate(updatedEmployee).then(ok => { if (!ok) return; setShowAddLeaveModal(false); setNewLeave({ type: 'Annual', status: 'Approved' }); });
@@ -787,7 +792,7 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
                             {l.status}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500 mt-1">{l.startDate} to {l.endDate} ({l.days} days)</p>
+                        <p className="text-xs text-slate-500 mt-1">{l.half ? `${l.startDate}, ${l.half === 'AM' ? 'morning' : 'afternoon'} (half day)` : `${l.startDate} to ${l.endDate} (${l.days} days)`}</p>
                       </div>
                       {!isReadOnly && <button onClick={() => handleDeleteItem('leaves', l.id)} aria-label="Delete leave record" className="text-slate-400 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>}
                     </div>
@@ -940,19 +945,28 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
         <label className="fieldLabel" htmlFor={`${formId}-28-leavetype`}>Leave Type</label>
         <select id={`${formId}-28-leavetype`} className="nbins-select" value={newLeave.type} onChange={e => setNewLeave({ ...newLeave, type: e.target.value as LeaveRecord['type'] })}>
           <option value="Annual">Annual Leave</option>
+          <option value="Casual">Casual Leave</option>
           <option value="Sick">Sick Leave</option>
           <option value="Unpaid">Unpaid Leave</option>
           <option value="Other">Other</option>
         </select>
+        <label className="fieldLabel" htmlFor={`${formId}-28-leavelength`}>Length</label>
+        <select id={`${formId}-28-leavelength`} className="nbins-select" value={newLeave.half ?? ''} onChange={e => setNewLeave({ ...newLeave, half: (e.target.value || undefined) as LeaveRecord['half'] })}>
+          <option value="">Whole day(s)</option>
+          <option value="AM">Half day, morning</option>
+          <option value="PM">Half day, afternoon</option>
+        </select>
         <div className="inlineFieldGrid">
           <div>
-            <label className="fieldLabel" htmlFor={`${formId}-29-startdate`}>Start Date</label>
+            <label className="fieldLabel" htmlFor={`${formId}-29-startdate`}>{newLeave.half ? 'Date' : 'Start Date'}</label>
     <input id={`${formId}-29-startdate`} type="date" className="nbins-input" value={newLeave.startDate || ''} onChange={e => setNewLeave({ ...newLeave, startDate: e.target.value })} />
     </div>
+    {!newLeave.half && (
     <div>
       <label className="fieldLabel" htmlFor={`${formId}-30-enddate`}>End Date</label>
       <input id={`${formId}-30-enddate`} type="date" className="nbins-input" value={newLeave.endDate || ''} onChange={e => setNewLeave({ ...newLeave, endDate: e.target.value })} />
           </div>
+    )}
         </div>
         <div className="modalActions">
           <button onClick={() => setShowAddLeaveModal(false)} className="nbins-button secondary">Cancel</button>

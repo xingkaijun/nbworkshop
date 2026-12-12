@@ -1,4 +1,4 @@
-import { Activity, CalendarCheck, CalendarDays, ClipboardList, DollarSign, FileText, LogOut, Ship, ShieldCheck, Users } from 'lucide-react'
+import { Activity, CalendarCheck, CalendarCog, CalendarDays, ClipboardList, DollarSign, FileText, LogOut, Ship, ShieldCheck, Users } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useApp } from '../board/state/AppContext'
 import { clearSnapshots } from '../board/utils/snapshots'
@@ -7,9 +7,10 @@ import { useSession } from '../auth-context'
 const NAV = [
   { to: '/board', label: 'Board', icon: ClipboardList },
   { to: '/ships', label: 'Ships', icon: Ship },
-  // HR pages, ported from HR2. Alumni and the holiday calendar are reached from Directory and Attendance.
+  // HR pages, ported from HR2. Alumni are reached from Directory.
   { to: '/directory', label: 'Directory', icon: Users, also: ['/alumni'] },
-  { to: '/attendance', label: 'Attendance', icon: CalendarCheck, also: ['/hr-calendar'] },
+  { to: '/attendance', label: 'Attendance', icon: CalendarCheck },
+  { to: '/hr-calendar', label: 'Holidays', icon: CalendarCog },
   { to: '/yearly', label: 'Yearly', icon: CalendarDays },
   { to: '/contracts', label: 'Contracts', icon: FileText },
   { to: '/payroll', label: 'Payroll', icon: DollarSign, adminOnly: true },

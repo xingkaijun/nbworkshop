@@ -142,9 +142,21 @@ export const parseEmployeeCore = (raw: unknown, id: string): EmployeeCore => {
 
 export const LEAVE_TYPES = ['Annual', 'Sick', 'Unpaid', 'Casual', 'Other'] as const;
 export const APPROVAL_STATUSES = ['Approved', 'Pending'] as const;
+/** Half of a working day: morning or afternoon. */
+export const DAY_HALVES = ['AM', 'PM'] as const;
+export type DayHalf = (typeof DAY_HALVES)[number];
 
 export interface ContractRecord { id: string; startDate: string; endDate: string; type: string; documentUrl: string }
-export interface LeaveRecord { id: string; type: (typeof LEAVE_TYPES)[number]; startDate: string; endDate: string; days: number; status: (typeof APPROVAL_STATUSES)[number] }
+export interface LeaveRecord {
+  id: string;
+  type: (typeof LEAVE_TYPES)[number];
+  startDate: string;
+  endDate: string;
+  days: number;
+  status: (typeof APPROVAL_STATUSES)[number];
+  /** Half-day leave (a single date, counted as 0.5 day). Absent for whole days. */
+  half?: DayHalf;
+}
 export interface OvertimeRecord { id: string; date: string; days: number; reason: string; status: (typeof APPROVAL_STATUSES)[number] }
 export interface ProjectHistoryRecord { id: string; projectId: string; startDate: string; endDate: string; notes: string }
 export interface RemarkRecord { id: string; date: string; content: string; updatedAt: string }
@@ -179,7 +191,7 @@ const parsers: { [K in RecordKind]: (raw: Record<string, unknown>) => RecordKind
     const startDate = date(r.startDate, 'leave', true);
     const endDate = date(r.endDate, 'leave', true);
     if (endDate < startDate) throw new ValidationError('invalid_leave');
-    return {
+    const leave: LeaveRecord = {
       id: recordId(r.id),
       type: oneOf(r.type, 'leave', LEAVE_TYPES),
       startDate,
@@ -187,6 +199,13 @@ const parsers: { [K in RecordKind]: (raw: Record<string, unknown>) => RecordKind
       days: num(r.days, 'leave', 0, 366),
       status: oneOf(r.status, 'leave', APPROVAL_STATUSES),
     };
+    if (r.half !== undefined && r.half !== null && r.half !== '') {
+      // A half day is one date; its length is fixed at 0.5 whatever the client sent.
+      if (startDate !== endDate) throw new ValidationError('invalid_leave');
+      leave.half = oneOf(r.half, 'leave', DAY_HALVES);
+      leave.days = 0.5;
+    }
+    return leave;
   },
   overtime: (r) => ({
     id: recordId(r.id),
