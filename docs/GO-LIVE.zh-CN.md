@@ -291,13 +291,61 @@ kjx-auth 每次发布前都会跑 `deploy/release-canary.py`。`xingkaijun/auth`
 
 ---
 
-## 第 12 步：并行期 【重要】
+## 第 12 步：短并行期 【重要】
 
-第 1 期**没有**考勤、年度记录、工资表和合同生成，这些仍在 HR2（第 2 期在分支 `feat/hr-phase2`，合并上线前以本节为准）。所以：
+目标：**尽快下线 HR2**。HR2 的功能在 NB Workbench 里都有了（对照见本节末尾），并行期只用来让负责人核对数据，不再按"期"等功能。
 
-- **HR2 继续运行，不要下线。**
-- 员工资料以 HR2 为准。HR2 里有改动后，重做第 0 步第 3 项（备份 HR2）和 9.3（加 `--force`），把员工同步过来。同步不会动看板和船舶资料，排期也不会丢。
-  - 注意：这样同步会用 HR2 的数据覆盖员工的资料、合同、请假、加班、薪资和评估。在 NB Workbench 里改的员工资料会被覆盖。并行期内员工资料请只在 HR2 里改。
+- 从第 9 步导入完成起，**员工资料只在 NB Workbench 里改**，HR2 只读使用。HR2 的部署默认允许成员编辑，所以要口头通知所有用户；不要再从 HR2 重新导入（`import-hr2 --force` 会用 HR2 的数据覆盖在 NB Workbench 里做的修改）。
+  - 如果在并行期里有人在 HR2 改了东西，只能二选一：在 NB Workbench 里手工补上（推荐），或者在还没人改过 NB Workbench 时重做第 0 步第 3 项和 9.3（加 `--force`）。
+- 并行期建议不超过一周，期间负责人至少做一次：
+  1. 用 admin 打开 Attendance、Yearly、Payroll，选上个月，和 HR2 同一页面逐人对比（考勤代码、请假天数、应发金额）。
+  2. 在 Contracts 里用一个模板给一位员工生成合同，打开 .docx 核对占位符都填上了。
+  3. 在 Holidays（/hr-calendar）里确认今年和明年的节假日、补班日与 HR2 一致。
 - 看板、船期和船舶资料以 NB Workbench 为准，旧调配台停止使用。确认无误一周后，停用 Cloudflare Pages 项目 `shipyard-resource-board`，并把 `project_resources` 仓库归档。
 
-第 2 期把考勤、合同等搬过来以后，再安排 HR2 下线。
+**检查**：负责人确认以上三项核对通过，再做第 13 步。
+
+### HR2 功能在 NB Workbench 里的位置
+
+| HR2 | NB Workbench | 区别 |
+|---|---|---|
+| Active / Resigned 员工列表、提醒（生日、合同到期）、导出 CSV、打印、新增员工 | Directory、Alumni | 另有员工抽屉的深链接、登录账号 |
+| 员工详情（资料、合同、薪资、评估、请假/加班、项目经历、备注） | 员工抽屉 | 薪资、评估仍只给 admin；请假支持半天 |
+| 简历（单个文件，存 WebDAV，"扫描文件夹"） | 员工抽屉的文件区（多个文件，存服务器，单个最大 25 MB） | 没有扫描文件夹：文件已在服务器上，迁移用 `import-hr2 --files` |
+| Attendance（编辑模式下点格子轮换 AL/CL/SL）、CSV、A3 打印 | Attendance | 点格子打开菜单，上午/下午分开选；不需要先进编辑模式 |
+| Yearly、Payroll（仅 admin）、Contracts | 同名页面 | Payroll 在服务器计算；Contracts 仅 admin（合同里有薪资） |
+| Settings 的节假日、补班日、2024–2026 CN 预设 | Holidays（/hr-calendar） | 相同 |
+| Settings 的 "Export Data to JSON"（仅 admin） | Holidays 页顶部 "Export HR data"（仅 admin） | 文件是 HR2 备份格式；不含简历等文件 |
+| Settings 的 "Import Data from JSON" | 服务器上 `cli.mjs import-hr2 <file> --force` | 不在网页里做整库替换 |
+| WebDAV 同步、浏览器端加密 | 不需要 | 数据在服务器上，用第 11 步的每日备份 |
+| HR2 成员默认可编辑（`HR2_MEMBER_CAN_EDIT=true`） | member 可编辑 | 删除员工只给 admin（会同时删薪资、评估） |
+
+---
+
+## 第 13 步：下线 HR2 【负责人决定时机】
+
+前提：第 12 步的核对通过；第 11 步的每日备份已在运行，并做过一次恢复演练。
+
+1. 通知用户：HR2 即将关闭，以后只用 https://nb.kjxing.com 。
+2. 最后一次留档（只读，不导入）：
+   ```bash
+   sqlite3 /var/lib/hr2/hr2.sqlite ".backup '/var/backups/nbworkshop-golive/hr2-final-$(date +%Y%m%d-%H%M%S).sqlite'"
+   sqlite3 /var/backups/nbworkshop-golive/hr2-final-*.sqlite "PRAGMA integrity_check"
+   ```
+   再用 NB Workbench 的 admin 在 Holidays 页点 **Export Data to JSON**，把文件和上面的 HR2 留档一起存到离线位置（含薪资，不要放进 Git 或聊天）。
+3. **【负责人】** kjx-auth 发布检查：如果 `/etc/kjx-auth/release-canary.json` 的 `apps`（或 `hr2_pending`）里有 `hr2`，先按 Auth 仓库的说明把它删掉，否则停掉 HR2 后下一次 Auth 发布检查会失败。改之前先备份成 `.bak-<时间>`。
+4. 停服务，但先不删数据：
+   ```bash
+   systemctl disable --now hr2
+   systemctl is-active hr2        # 应输出 inactive
+   ```
+5. nginx 和隧道：备份后删除 `/etc/nginx/sites-enabled/zz-hr2.kjxing.com` 这个软链（`sites-available` 里的文件留着），`nginx -t && systemctl reload nginx`；备份 `/etc/cloudflared-sgp0-cf/config.yml`，只删掉 `hostname: hr2.kjxing.com` 那一条，`ingress validate` 后重启 `cloudflared-sgp0-cf`。其他主机名一律不动。
+6. **【负责人】** Cloudflare 里删掉 `hr2` 的 CNAME；Auth 面板里撤销所有人的 `hr2` 角色（应用本身可以先保留）。
+7. 观察 30 天，没有人需要 HR2 后，再删除 `/opt/hr2`、`/var/lib/hr2`、`/etc/hr2` 和 `hr2` 系统账号，并把 `xingkaijun/HR2` 仓库归档。第 2 项的留档保留。
+
+**检查**：
+- `curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: hr2.kjxing.com' http://127.0.0.1:8081/` 不再返回 HR2 的页面；
+- https://nb.kjxing.com 、PAhub、nbins 照常可用；
+- `systemctl status nbworkshop` 为 `active (running)`。
+
+要回退：`systemctl enable --now hr2`，恢复 nginx 软链和隧道那一条，重启这两个服务。HR2 的数据在第 4 项之后没有被动过；但期间在 NB Workbench 里做的修改不会回到 HR2。
