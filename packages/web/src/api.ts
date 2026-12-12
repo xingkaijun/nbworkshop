@@ -33,16 +33,23 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code?: string,
+    detail?: string,
   ) {
-    super(
+    const message =
       MESSAGES[code ?? ''] ??
-        (code?.startsWith('invalid_') ? `Please check the ${code.slice(8)} field.` : undefined) ??
-        (status === 401 || status === 403
-          ? 'Your session expired or access was denied.'
-          : `Request failed (HTTP ${status}).`),
-    )
+      (code?.startsWith('invalid_') ? `Please check the ${code.slice(8)} field.` : undefined) ??
+      (status === 401 || status === 403
+        ? 'Your session expired or access was denied.'
+        : `Request failed (HTTP ${status}).`)
+    super(detail ? `${message} ${detail}` : message)
   }
 }
+
+/** For origin_required: which address the server accepts and which one this page sent. */
+const originDetail = (body: { expected?: unknown; received?: unknown }) =>
+  typeof body.expected === 'string' && typeof body.received === 'string'
+    ? `The server accepts changes from ${body.expected}, but this page is ${body.received}. Ask the administrator to set NBW_ORIGIN.`
+    : undefined
 
 let principal = ''
 /** Sent with every request so the server can refuse writes made after the account changed in another tab. */
@@ -63,13 +70,15 @@ export async function request(path: string, init: RequestInit = {}): Promise<Res
   }
   if (!response.ok) {
     let code: string | undefined
+    let detail: string | undefined
     try {
       const body = await response.json()
       if (typeof body?.code === 'string') code = body.code
+      if (code === 'origin_required') detail = originDetail(body)
     } catch {
       /* A proxy may answer with HTML. */
     }
-    throw new ApiError(response.status, code)
+    throw new ApiError(response.status, code, detail)
   }
   return response
 }

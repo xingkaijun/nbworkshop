@@ -154,7 +154,13 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     if (c.req.path.startsWith('/api/')) {
       const principal = c.req.header('x-nbw-principal');
       if (principal !== undefined && principal !== encodeURIComponent(user.id)) throw new HttpProblem(403, 'principal_changed');
-      if (!['GET', 'HEAD'].includes(c.req.method) && c.req.header('origin') !== config.origin) throw new HttpProblem(403, 'origin_required');
+      const origin = c.req.header('origin');
+      if (!['GET', 'HEAD'].includes(c.req.method) && origin !== config.origin) {
+        // Usually NBW_ORIGIN does not match the address users open; say both so the fix is obvious.
+        const received = origin === undefined ? '(none)' : origin.slice(0, 200);
+        console.warn(`Refused ${c.req.method} ${c.req.path}: Origin ${JSON.stringify(received)} is not NBW_ORIGIN ${JSON.stringify(config.origin)}.`);
+        return c.json({ error: 'origin_required', code: 'origin_required', expected: config.origin, received }, 403);
+      }
     }
     await next();
   });
