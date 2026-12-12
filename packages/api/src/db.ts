@@ -176,6 +176,13 @@ ALTER TABLE employees ADD COLUMN auth_username TEXT NOT NULL DEFAULT '';
 ALTER TABLE employees ADD COLUMN auth_disable_status TEXT NOT NULL DEFAULT '';
 `,
   },
+  {
+    name: '007_auth_provision_claim',
+    // When a request started creating the employee's sign-in account (ISO time), '' when none is running. Claimed
+    // with a conditional UPDATE so two clicks cannot create two accounts; a claim older than a minute is stale.
+    // Written with its own UPDATE that leaves the employee version alone.
+    sql: `ALTER TABLE employees ADD COLUMN auth_provision_started_at TEXT NOT NULL DEFAULT '';`,
+  },
 ];
 
 export function openDb(directory: string, fileName = 'nbworkshop.sqlite'): Db {

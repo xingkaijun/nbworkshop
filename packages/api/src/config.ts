@@ -19,6 +19,8 @@ export interface Config {
    * Undefined when NBW_KJX_CLIENT_ID / NBW_KJX_CLIENT_SECRET are not set: the feature is then off.
    */
   kjxService?: KjxServiceConfig;
+  /** Company email domains whose employees get a sign-in account (NBW_ACCOUNT_EMAIL_DOMAINS), lowercase. */
+  accountEmailDomains: string[];
 }
 
 export interface KjxServiceConfig {
@@ -30,7 +32,18 @@ export interface KjxServiceConfig {
   clientSecret: string;
 }
 
-function readKjxService(env: NodeJS.ProcessEnv): KjxServiceConfig | undefined {
+const DOMAIN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** NBW_ACCOUNT_EMAIL_DOMAINS: comma-separated list, default pgnewbuilding.com. */
+export function readAccountEmailDomains(env: NodeJS.ProcessEnv): string[] {
+  const raw = env.NBW_ACCOUNT_EMAIL_DOMAINS?.trim() || 'pgnewbuilding.com';
+  const domains = [...new Set(raw.split(',').map((d) => d.trim().toLowerCase()).filter(Boolean))];
+  if (!domains.length || domains.some((d) => !DOMAIN.test(d))) throw Error('NBW_ACCOUNT_EMAIL_DOMAINS must be a comma-separated list of domains.');
+  return domains;
+}
+
+/** The kjx-auth service client, or undefined when it is not configured (also used by the CLI). */
+export function readKjxService(env: NodeJS.ProcessEnv): KjxServiceConfig | undefined {
   const clientId = env.NBW_KJX_CLIENT_ID?.trim() ?? '';
   const clientSecret = env.NBW_KJX_CLIENT_SECRET ?? '';
   if (!clientId && !clientSecret) return undefined;
@@ -89,5 +102,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host,
     port,
     kjxService: readKjxService(env),
+    accountEmailDomains: readAccountEmailDomains(env),
   };
 }

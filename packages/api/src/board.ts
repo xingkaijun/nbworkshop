@@ -213,8 +213,6 @@ export const MILESTONES = [
 
 export interface ShipMilestones {
   hullNumber: string;
-  projectId: string;
-  projectName: string;
   milestones: Array<{ key: (typeof MILESTONES)[number]['key']; label: (typeof MILESTONES)[number]['label']; date: string }>;
 }
 
@@ -222,24 +220,20 @@ export interface ShipMilestones {
 export const normalizeHull = (hull: string): string => hull.replace(/\s+/g, '').toUpperCase().replace(/^H-?/, '');
 
 /**
- * Milestones of each ship, without the ones not planned yet, in date order. Without `hull`: every ship of an active
- * project. With `hull`: the ships with that hull number, whatever their project's state (a delivered ship's
- * project is often hidden on the board).
+ * Milestones of the ships with hull number `hull` (whatever their project's state: a delivered ship's project is
+ * often hidden on the board), without the ones not planned yet, in date order. Only the hull number and the dates:
+ * nothing about projects.
  */
-export function readShipMilestones(db: Db, hull?: string): ShipMilestones[] {
+export function readShipMilestones(db: Db, hull: string): ShipMilestones[] {
+  const wanted = normalizeHull(hull);
+  if (!wanted) return [];
   const rows = db
-    .prepare(
-      `SELECT s.*, p.name AS project_name, p.active AS project_active FROM ships s JOIN projects p ON p.id = s.project_id
-       ORDER BY p.sort_order, p.name, s.sort_order, s.id`,
-    )
+    .prepare(`SELECT s.* FROM ships s JOIN projects p ON p.id = s.project_id ORDER BY p.sort_order, p.name, s.sort_order, s.id`)
     .all() as Row[];
-  const wanted = hull === undefined ? undefined : normalizeHull(hull);
   return rows
-    .filter((r) => (wanted === undefined ? r.project_active === 1 : wanted !== '' && normalizeHull(String(r.hull_number)) === wanted))
+    .filter((r) => normalizeHull(String(r.hull_number)) === wanted)
     .map((r) => ({
       hullNumber: String(r.hull_number),
-      projectId: String(r.project_id),
-      projectName: String(r.project_name),
       milestones: MILESTONES.map((m) => ({ key: m.key, label: m.label, date: String(r[m.column] ?? '') }))
         .filter((m) => m.date !== '')
         // Stable sort: equal dates keep the order start, dock in, dock out, trial, delivery.

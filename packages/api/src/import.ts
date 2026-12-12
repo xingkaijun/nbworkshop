@@ -20,6 +20,7 @@ import { readBoard, writeBoard } from './board';
 import { tx, type Db } from './db';
 import { insertFile, replaceCalendarRows, resumeHref } from './hr';
 import { readParticulars, writeParticularsInTx } from './particulars';
+import type { StatusChange } from './employee-accounts';
 
 export const SYSTEM_USER: Principal = { id: 'system', sid: 'cli', name: 'CLI import', role: 'admin' };
 const IMPORT_USER = SYSTEM_USER;
@@ -70,6 +71,8 @@ export interface Hr2ImportResult {
   missingResumes: string[];
   /** Contract templates (cont*.docx) stored from the --files folder. */
   templates: number;
+  /** Employees already in the database whose status the import changed (Active ↔ Resigned). */
+  statusChanges: StatusChange[];
 }
 
 /** The original file name inside HR2's WebDAV attachment name (cv2-<len>-<id>-<uuid>-<name>). */
@@ -121,6 +124,8 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean; fil
     let resumes = 0;
     const missingResumes: string[] = [];
     const seen = new Set<string>();
+    const statusChanges: StatusChange[] = [];
+    const statusOf = db.prepare('SELECT status FROM employees WHERE id = ?');
     for (const raw of employees) {
       const e = obj(raw);
       const id = typeof e.id === 'string' ? e.id : '';
@@ -130,6 +135,8 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean; fil
         seen.add(id);
         const core = parseEmployeeCore(e, id);
         const extra = Object.fromEntries(Object.entries(e).filter(([key]) => !CORE_FIELDS.has(key)));
+        const before = (statusOf.get(id) as { status?: string } | undefined)?.status;
+        if ((before === 'Active' || before === 'Resigned') && before !== core.status) statusChanges.push({ id, fullName: core.fullName, from: before, to: core.status });
         // Upsert, never delete: assignments refer to the employee id, and deleting would break them.
         // A re-import replaces the HR2 fields and bumps the version, so an edit open in the browser
         // gets a version conflict instead of silently overwriting the imported values.
@@ -204,7 +211,7 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean; fil
       entity: 'import',
       summary: `Imported ${employees.length} employees (${counts}), ${holidays.length} holidays, ${workingDays.length} working days, ${resumes} résumés and ${templates} contract templates from HR2`,
     });
-    return { employees: employees.length, records, byKind, holidays: holidays.length, workingDays: workingDays.length, resumes, missingResumes, templates };
+    return { employees: employees.length, records, byKind, holidays: holidays.length, workingDays: workingDays.length, resumes, missingResumes, templates, statusChanges };
   });
 }
 

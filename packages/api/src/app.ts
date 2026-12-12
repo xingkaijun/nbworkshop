@@ -9,7 +9,7 @@ import { createAuthenticator, createServiceAuthenticator, type Authenticator, ty
 import { BoardConflictProblem, readBoard, readShipMilestones, writeBoard } from './board';
 import { inside, type Config } from './config';
 import { openDb, type Db } from './db';
-import { provisionAccount, provisionExisting, retryDisableRequest, syncAccountStatus } from './employee-accounts';
+import { disableDeletedAccount, provisionAccount, provisionExisting, retryDisableRequest, syncAccountStatus } from './employee-accounts';
 import {
   createEmployee,
   deleteEmployee,
@@ -152,6 +152,8 @@ export interface AppDeps {
 
 /** Paths for other apps (service tokens only). Everything else is for signed-in users. */
 const isServicePath = (path: string) => path.startsWith('/api/service/');
+/** The `hull` query of /api/service/ship-milestones. */
+export const HULL_QUERY = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$/;
 /** The scope a service token needs for each service path. */
 const SERVICE_SCOPES: Record<string, string> = { '/api/service/ship-milestones': 'ships:read' };
 
@@ -160,6 +162,7 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
   const authenticate = deps.authenticate ?? createAuthenticator(config);
   const authenticateService = deps.authenticateService ?? createServiceAuthenticator(config);
   const accounts = (deps.accounts === undefined ? (config.kjxService ? createKjxAccounts(config.kjxService) : null) : deps.accounts) ?? undefined;
+  const accountOptions = { domains: config.accountEmailDomains };
   const app = new Hono<Env>();
   /** The employee as stored now (after the account columns were written), or `row` if it was deleted meanwhile. */
   const latest = (row: EmployeeRow): EmployeeRow => {
@@ -200,8 +203,9 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
   });
 
   app.get('/api/service/ship-milestones', (c) => {
+    // One hull per request: NBINS asks about the ship it inspects, never for the whole fleet.
     const hull = c.req.query('hull');
-    if (hull !== undefined && hull.length > 50) throw new HttpProblem(400, 'invalid_hull');
+    if (hull === undefined || !HULL_QUERY.test(hull)) throw new HttpProblem(400, 'invalid_hull');
     return c.json({ ships: readShipMilestones(db, hull) });
   });
 
@@ -226,6 +230,8 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
       logoutUrl: config.logoutUrl,
       canSeeSalary: can(user.role, 'salary.read'),
       canEditParticulars: can(user.role, 'particulars.write'),
+      // For the message when an email gets no sign-in account.
+      accountEmailDomains: config.accountEmailDomains,
     });
   });
 
@@ -240,14 +246,14 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
     if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
     // The employee is committed first; the account is created afterwards and can never undo it.
     const created = createEmployee(db, user, asObject(await readJson(c)).employee);
-    const account = await provisionAccount(db, accounts, user, created);
+    const account = await provisionAccount(db, accounts, user, created, accountOptions);
     return c.json({ employee: latest(created), account }, 201);
   });
 
   app.post('/api/employees/:id/account', async (c) => {
     const user = c.get('user');
     if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
-    const account = await provisionExisting(db, accounts, user, c.req.param('id'));
+    const account = await provisionExisting(db, accounts, user, c.req.param('id'), accountOptions);
     return c.json({ employee: getEmployee(db, c.req.param('id')), account });
   });
 
@@ -290,12 +296,14 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
     return c.json({ ...result, records: readAllRecords(db, user, c.req.param('id')) });
   });
 
-  app.delete('/api/employees/:id', (c) => {
+  app.delete('/api/employees/:id', async (c) => {
     const user = c.get('user');
     // Deleting also removes salary and evaluations, so only an admin may do it.
     if (!can(user.role, 'employee.delete')) throw new HttpProblem(403, 'admin_required');
-    deleteEmployee(db, user, c.req.param('id'), Number(c.req.query('version')));
-    return c.json({ ok: true });
+    const deleted = deleteEmployee(db, user, c.req.param('id'), Number(c.req.query('version')));
+    // After the commit: ask admins to disable the linked sign-in account. A failure is audited and reported.
+    const account = await disableDeletedAccount(db, accounts, user, deleted);
+    return c.json({ ok: true, account });
   });
 
   // ---- HR phase 2: bulk records, holiday calendar, payroll, résumés and contract templates

@@ -278,14 +278,16 @@ export const readAllMemberRecords = (db: Db): RecordsById => readAllOf(db, MEMBE
 export const readAllAdminRecords = (db: Db): RecordsById => readAllOf(db, ADMIN_KINDS, 'employee_admin_records');
 
 /** Deletes an employee with all records and files. Refused while the board still assigns the person. */
-export function deleteEmployee(db: Db, who: Principal, id: string, version: unknown): void {
+/** Deletes the employee and returns the row as it was (its linked sign-in account is dealt with afterwards). */
+export function deleteEmployee(db: Db, who: Principal, id: string, version: unknown): EmployeeRow {
   if (!Number.isInteger(version)) throw new HttpProblem(428, 'version_required');
-  tx(db, () => {
+  return tx(db, () => {
     const current = getEmployee(db, id);
     if (current.version !== version) throw new HttpProblem(409, 'version_conflict');
     const assigned = Number((db.prepare('SELECT COUNT(*) AS n FROM assignments WHERE person_id = ?').get(id) as { n: number }).n);
     if (assigned > 0) throw new HttpProblem(409, 'employee_has_assignments');
     db.prepare('DELETE FROM employees WHERE id = ?').run(id);
     audit(db, who, { action: 'employee.delete', entity: 'employee', entityId: id, summary: `Deleted employee ${current.fullName}` });
+    return current;
   });
 }

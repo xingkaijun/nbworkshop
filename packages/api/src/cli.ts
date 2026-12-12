@@ -1,7 +1,10 @@
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { runImportHr2 } from './cli-import';
+import { readKjxService } from './config';
 import { openDb } from './db';
-import { importBoard, importHr2, importParticulars, loadHr2Source } from './import';
+import { importBoard, importParticulars, loadHr2Source } from './import';
+import { createKjxAccounts } from './kjx-accounts';
 
 const [command, ...args] = process.argv.slice(2);
 const dataDir = process.env.NBW_DATA_DIR;
@@ -17,13 +20,15 @@ const usage = `nbworkbench CLI (set NBW_DATA_DIR)
   import-hr2 <file> [--force] [--files <folder>]
                                import HR2 employees (with contracts, leave, overtime, project history, remarks,
                                salary, evaluations), holidays and make-up days from a JSON backup or hr2.sqlite;
-                               --files: a copy of HR2's WebDAV folder, to bring over résumés and cont*.docx templates
+                               --files: a copy of HR2's WebDAV folder, to bring over résumés and cont*.docx templates;
+                               employees whose status changed get the sign-in account request (disable / withdraw)
+                               when NBW_KJX_CLIENT_ID / NBW_KJX_CLIENT_SECRET / KJX_SERVICE_URL are set
   import-board <file>          replace the board with an export of the old standalone board
   import-particulars <file> [--overwrite]
                                fill ship particulars from JSON, matched by hull no. (see data/)`;
 
-try {
-  const db = openDb(resolve(dataDir));
+async function main(): Promise<void> {
+  const db = openDb(resolve(dataDir!));
   switch (command) {
     case 'init':
       console.log('Database ready.');
@@ -37,7 +42,7 @@ try {
       break;
     }
     case 'backup': {
-      const dir = args[0] ? resolve(args[0]) : join(resolve(dataDir), 'backups');
+      const dir = args[0] ? resolve(args[0]) : join(resolve(dataDir!), 'backups');
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       // 确保备份目录和备份文件仅属主可访问
       if (process.platform !== 'win32') chmodSync(dir, 0o700);
@@ -51,9 +56,14 @@ try {
       if (!args[0]) throw new Error('Usage: import-hr2 <file> [--force] [--files <folder>]');
       const at = args.indexOf('--files');
       if (at >= 0 && !args[at + 1]) throw new Error('--files needs a folder.');
-      const report = importHr2(db, loadHr2Source(resolve(args[0])), { force: args.includes('--force'), filesDir: at >= 0 ? resolve(args[at + 1]) : undefined });
-      console.log({ ...report, missingResumes: report.missingResumes.length });
-      if (report.missingResumes.length) console.warn('Résumé files not found in the folder (links kept as they were): ' + report.missingResumes.join(', '));
+      // Read before importing: a half configuration stops here, before anything changed.
+      const kjx = readKjxService(process.env);
+      await runImportHr2(
+        db,
+        loadHr2Source(resolve(args[0])),
+        { force: args.includes('--force'), filesDir: at >= 0 ? resolve(args[at + 1]) : undefined },
+        kjx ? createKjxAccounts(kjx) : undefined,
+      );
       break;
     }
     case 'import-board': {
@@ -76,7 +86,9 @@ try {
       process.exitCode = command ? 2 : 0;
   }
   db.close();
-} catch (error) {
+}
+
+main().catch((error: unknown) => {
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
-}
+});
