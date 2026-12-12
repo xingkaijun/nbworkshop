@@ -29,6 +29,7 @@ const { mockPut, mockClearSnapshots, mockSession, mockState, mockApi } = vi.hois
       undo: vi.fn(),
       reload: vi.fn(),
       saveNow: vi.fn(),
+      conflicts: [],
       resolveConflict: vi.fn(),
       deleteProject: vi.fn(),
       deleteShip: vi.fn(),

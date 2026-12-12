@@ -4,7 +4,7 @@ export type { PayrollRow }
 
 const MESSAGES: Record<string, string> = {
   version_conflict: 'Someone else changed this record while you were editing. Close it and open it again to see the latest version.',
-  revision_changed: 'Someone else saved the board after you opened it.',
+  revision_changed: 'Someone else changed the same rows of the board.',
   admin_required: 'Only an administrator can change this.',
   principal_changed: 'Your sign-in changed in another tab. Reload the page.',
   origin_required: 'The request was refused because it did not come from this page.',
@@ -99,7 +99,11 @@ export interface AuditRow {
   entity: string
   entityId: string
   summary: string
+  /** The entry keeps what the change replaced; load it with api.auditEntry. */
+  hasDetails: boolean
 }
+
+export type AuditDetails = { changes: Array<{ field: string; before: string; after: string }> } | { snapshot: unknown }
 
 export interface BoardRevision {
   data: ScheduleData
@@ -203,9 +207,10 @@ export const api = {
     const response = await request('/api/board', { signal })
     return { tag: readTag(response), data: validateSchedule(await response.json()) }
   },
-  async saveBoard(data: ScheduleData, tag: string): Promise<BoardRevision> {
-    const response = await request('/api/board', json('PUT', data, { 'If-Match': tag }))
-    return { tag: readTag(response), data: validateSchedule(await response.json()) }
+  /** Saves the board; `base` (the board this tab started from) lets the server merge with saves made since. */
+  async saveBoard(data: ScheduleData, tag: string, base: ScheduleData): Promise<BoardRevision & { merged: boolean }> {
+    const response = await request('/api/board', json('PUT', { board: data, base }, { 'If-Match': tag }))
+    return { tag: readTag(response), data: validateSchedule(await response.json()), merged: response.headers.get('X-NBW-Merged') === '1' }
   },
   /** Ship Name from each ship's particulars, keyed by ship id (ships without a name are absent). */
   async shipNames(signal?: AbortSignal): Promise<Record<string, string>> {
@@ -224,6 +229,9 @@ export const api = {
   async saveFleetParticulars(version: number, particulars: ParticularsInput): Promise<ShipParticulars> {
     const response = await request('/api/fleet/particulars', json('PUT', { version, particulars }))
     return ((await response.json()) as { particulars: ShipParticulars }).particulars
+  },
+  async auditEntry(id: number, signal?: AbortSignal): Promise<AuditRow & { details: AuditDetails | null }> {
+    return ((await (await request(`/api/audit/${id}`, { signal })).json()) as { entry: AuditRow & { details: AuditDetails | null } }).entry
   },
   async audit(params: { limit?: number; before?: number; entity?: string; entityId?: string } = {}, signal?: AbortSignal): Promise<AuditRow[]> {
     const query = new URLSearchParams()

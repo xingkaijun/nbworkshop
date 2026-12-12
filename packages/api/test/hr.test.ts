@@ -112,15 +112,20 @@ describe('employee files and contract templates', () => {
     const foreign = await fetch(h.base + '/api/employees/E2/files?name=cv.pdf', { method: 'POST', headers: { 'x-auth-token': member, origin: 'https://evil.test', 'content-type': 'application/octet-stream' }, body: 'x' });
     expect(foreign.status).toBe(403);
   });
-  it('stores and deletes contract templates', async () => {
-    expect((await upload(member, '/api/contract-templates?name=contract.pdf', 'x')).status).toBe(422);
-    const r = await upload(member, '/api/contract-templates?name=contract-local.docx', 'PK fake');
+  it('stores and deletes contract templates (admin only)', async () => {
+    expect((await upload(admin, '/api/contract-templates?name=contract.pdf', 'x')).status).toBe(422);
+    const refused = await upload(member, '/api/contract-templates?name=contract-local.docx', 'PK fake');
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { code: string }).code).toBe('admin_required');
+    const r = await upload(admin, '/api/contract-templates?name=contract-local.docx', 'PK fake');
     expect(r.status).toBe(201);
     const { template } = (await r.json()) as { template: { id: string } };
     expect((await h.call(member, '/api/contract-templates')).body.templates).toHaveLength(1);
     expect((await (await fetch(h.base + `/api/contract-templates/${template.id}`, { headers: { 'x-auth-token': member } })).text())).toBe('PK fake');
-    expect((await h.call(member, `/api/contract-templates/${template.id}`, { method: 'DELETE' })).status).toBe(200);
-    expect((await h.call(member, '/api/contract-templates')).body.templates).toHaveLength(0);
+    expect((await h.call(member, `/api/contract-templates/${template.id}`, { method: 'DELETE' })).status).toBe(403);
+    expect((await h.call(member, '/api/contract-templates')).body.templates).toHaveLength(1);
+    expect((await h.call(admin, `/api/contract-templates/${template.id}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await h.call(admin, '/api/contract-templates')).body.templates).toHaveLength(0);
   });
 });
 

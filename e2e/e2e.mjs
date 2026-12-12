@@ -139,7 +139,7 @@ const until = async (fn, timeout = 12000) => {
   await page.keyboard.press('Control+z');
   await page.locator('.board-alert.is-conflict').waitFor({ timeout: 15000 });
   await page.screenshot({ path: `${shots}/board-conflict.png` });
-  await page.getByRole('button', { name: 'Load server version (discard mine)' }).click();
+  await page.getByRole('button', { name: 'Use theirs for these rows' }).click();
   await saved(page);
   check('kept the other admin’s version', (await json(tokens.admin, '/api/board')).assignments.every((a) => a.note === 'changed elsewhere'));
   // The 412 is the conflict this scenario provokes on purpose.
@@ -432,7 +432,7 @@ const until = async (fn, timeout = 12000) => {
   await page.goto(base + '/activity');
   await page.getByText('salary records changed').first().waitFor();
   const text = await page.locator('.activity-page').innerText();
-  check('admin activity lists salary changes without the amount', text.includes('salary records changed (1 → 2)') && !text.includes('111222'));
+  check('admin activity lists salary changes without the amount', text.includes('salary records changed (1 → 2: 1 added') && !text.includes('111222'));
   await context.close();
 }
 

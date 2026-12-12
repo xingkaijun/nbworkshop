@@ -90,7 +90,7 @@ describe('two permission levels', () => {
     expect(r.status).toBe(200);
     const adminAudit = (await h.call(admin, '/api/audit')).text;
     const memberAudit = (await h.call(member, '/api/audit')).text;
-    expect(adminAudit).toContain('salary records changed (1 → 2)');
+    expect(adminAudit).toContain('salary records changed (1 → 2: 1 added, 0 removed, 0 edited)');
     expect(adminAudit).not.toContain('111222');
     expect(memberAudit).not.toContain('salary');
   });

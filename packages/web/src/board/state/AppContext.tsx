@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { emptySchedule, parseBoardFile, validateSchedule, type EmployeeRow, type LegacyBoardResult } from '@nbw/shared'
+import { emptySchedule, mergeBoards, parseBoardFile, sameBoard, validateSchedule, type BoardConflict, type EmployeeRow, type LegacyBoardResult } from '@nbw/shared'
 import { api, ApiError } from '../../api'
 import type { AppData, Assignment, Project, ScheduleData, Ship } from '../types'
 import { peopleFromEmployees } from '../utils/people'
@@ -85,9 +85,26 @@ interface HistoryState {
   future: ScheduleData[]
 }
 
-type HistoryAction = Action | { type: 'undo' } | { type: 'redo' }
+/**
+ * Someone else's saved changes (`base` → `theirs`) are applied to every board in the history, so undo never brings
+ * back a board without them (which the next save would then undo on the server). Rows this tab changed are kept;
+ * for the current board, `prefer` decides rows both sides changed.
+ */
+type RebaseAction = { type: 'rebase'; base: ScheduleData; theirs: ScheduleData; prefer: 'mine' | 'theirs' }
+type HistoryAction = Action | RebaseAction | { type: 'undo' } | { type: 'redo' }
+
+const rebase = (state: ScheduleData, base: ScheduleData, theirs: ScheduleData, prefer: 'mine' | 'theirs') =>
+  state === base ? theirs : mergeBoards(base, state, theirs, prefer).merged
 
 const historyReducer = (state: HistoryState, action: HistoryAction): HistoryState => {
+  if (action.type === 'rebase') {
+    const { base, theirs, prefer } = action
+    return {
+      present: rebase(state.present, base, theirs, prefer),
+      past: state.past.map((entry) => rebase(entry, base, theirs, 'mine')),
+      future: state.future.map((entry) => rebase(entry, base, theirs, 'mine')),
+    }
+  }
   if (action.type === 'undo') {
     const previous = state.past[state.past.length - 1]
     if (!previous) return state
@@ -103,15 +120,30 @@ const historyReducer = (state: HistoryState, action: HistoryAction): HistoryStat
   return { present, past: [...state.past, state.present].slice(-HISTORY_LIMIT), future: [] }
 }
 
-const stableStringify = (value: unknown): string => {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1))
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableStringify(item)}`).join(',')}}`
-  }
-  return JSON.stringify(value)
+/** A conflicting row as the banner shows it. */
+export interface ConflictRow extends BoardConflict {
+  label: string
 }
-const sameSchedule = (a: ScheduleData, b: ScheduleData) => stableStringify(a) === stableStringify(b)
+
+/** "Ship H9101", "Zhang San on VLEC (2026-01-10 to 2026-03-10)", … from whichever board still has the row. */
+const labelConflicts = (conflicts: BoardConflict[], boards: ScheduleData[], names: Map<string, string>): ConflictRow[] => {
+  const find = <T extends { id: string }>(pick: (b: ScheduleData) => T[], id: string) => boards.map((b) => pick(b).find((r) => r.id === id)).find(Boolean)
+  const projectName = (id: string) => find((b) => b.projects, id)?.name ?? id
+  return conflicts.map((c) => {
+    let label = c.id
+    if (c.kind === 'project') label = `Project ${projectName(c.id)}`
+    if (c.kind === 'ship') {
+      const ship = find((b) => b.ships, c.id)
+      label = ship ? `Ship ${ship.hullNumber}` : 'A ship'
+    }
+    if (c.kind === 'assignment') {
+      const a = find((b) => b.assignments, c.id)
+      label = a ? `${names.get(a.personId) ?? 'Someone'} on ${projectName(a.projectId)} (${a.startDate} to ${a.endDate})` : 'An assignment'
+    }
+    if (c.reason === 'missing-project') label += ' (its project was deleted)'
+    return { ...c, label }
+  })
+}
 
 export type SaveState = 'loading' | 'load-error' | 'saved' | 'pending' | 'saving' | 'conflict' | 'error'
 
@@ -145,7 +177,9 @@ interface AppContextValue {
   saveNow: () => void
   /** Retries loading after a failed first load. */
   reload: () => void
-  /** Resolves a revision conflict: keep the server version, or overwrite it with this tab's board. */
+  /** Rows both this tab and someone else changed; set while save.state is 'conflict'. */
+  conflicts: ConflictRow[]
+  /** Resolves a save conflict for the conflicting rows only: take the server's rows, or keep this tab's. Every other change from both sides is kept. */
   resolveConflict: (choice: 'server' | 'mine') => void
 }
 
@@ -165,6 +199,11 @@ export const BoardProvider = ({ employees, children }: { employees: EmployeeRow[
   const loaded = useRef(false)
   const revision = useRef<Revision | null>(null)
   const conflictRemote = useRef<Revision | null>(null)
+  /** The board both sides started from when the conflict was found. */
+  const conflictBase = useRef<ScheduleData | null>(null)
+  const [conflicts, setConflicts] = useState<ConflictRow[]>([])
+  const names = useRef(new Map<string, string>())
+  names.current = new Map(employees.map((e) => [e.id, e.fullName]))
   const saving = useRef(false)
   /** The board version whose save last failed; autosave waits for a new edit (or Save now) before retrying. */
   const failed = useRef<ScheduleData | null>(null)
@@ -192,26 +231,46 @@ export const BoardProvider = ({ employees, children }: { employees: EmployeeRow[
   const runSave = useCallback(async () => {
     if (saving.current || !revision.current) return
     const sent = presentRef.current
-    if (sent === revision.current.data) return
+    const base = revision.current
+    if (sent === base.data) return
     saving.current = true
     failed.current = null
     setSave((prev) => ({ ...prev, state: 'saving', message: 'Saving…' }))
     try {
-      const saved = await api.saveBoard(sent, revision.current.tag)
-      // Keep object identity so "unchanged since save" is a cheap reference check.
-      revision.current = { tag: saved.tag, data: sent }
-      setSave({ state: 'saved', message: 'All changes saved.', savedAt: new Date() })
+      // With the base, the server merges this save with any made since, row by row.
+      const saved = await api.saveBoard(sent, base.tag, base.data)
+      if (saved.merged && !sameBoard(saved.data, sent)) {
+        // Someone else's rows came back with the save: apply them here as well.
+        revision.current = saved
+        dispatch({ type: 'rebase', base: sent, theirs: saved.data, prefer: 'mine' })
+        setSave({ state: 'saved', message: 'All changes saved, together with changes someone else made meanwhile.', savedAt: new Date() })
+      } else {
+        // Keep object identity so "unchanged since save" is a cheap reference check.
+        revision.current = { tag: saved.tag, data: sent }
+        setSave({ state: 'saved', message: 'All changes saved.', savedAt: new Date() })
+      }
     } catch (error) {
       if (error instanceof ApiError && error.status === 412) {
         try {
           const remote = await api.board()
-          if (sameSchedule(remote.data, sent)) {
+          const result = mergeBoards(base.data, sent, remote.data)
+          if (sameBoard(remote.data, sent)) {
             // Someone else saved exactly the same board; nothing to resolve.
             revision.current = { tag: remote.tag, data: sent }
             setSave({ state: 'saved', message: 'All changes saved.', savedAt: new Date() })
+          } else if (result.conflicts.length === 0) {
+            // The board moved on again since the server's check: merge here and save again.
+            revision.current = remote
+            dispatch({ type: 'rebase', base: base.data, theirs: remote.data, prefer: 'mine' })
           } else {
             conflictRemote.current = remote
-            setSave((prev) => ({ ...prev, state: 'conflict', message: 'Someone else saved the board while you were editing. Choose which version to keep.' }))
+            conflictBase.current = base.data
+            setConflicts(labelConflicts(result.conflicts, [sent, remote.data, base.data], names.current))
+            setSave((prev) => ({
+              ...prev,
+              state: 'conflict',
+              message: 'You and someone else changed the same rows. Your other changes are safe; choose which version to keep for these rows.',
+            }))
           }
         } catch (inner) {
           failed.current = sent
@@ -249,23 +308,20 @@ export const BoardProvider = ({ employees, children }: { employees: EmployeeRow[
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
 
-  const resolveConflict = useCallback(
-    (choice: 'server' | 'mine') => {
-      const remote = conflictRemote.current
-      if (!remote) return
-      conflictRemote.current = null
-      if (choice === 'server') {
-        revision.current = remote
-        dispatch({ type: 'replace', data: remote.data })
-        setSave({ state: 'saved', message: 'Loaded the latest board from the server.', savedAt: new Date() })
-        return
-      }
-      // Overwrite: take the server's newest revision as the base, then save this tab's board over it.
-      revision.current = { tag: remote.tag, data: remote.data }
-      void runSave()
-    },
-    [runSave],
-  )
+  const resolveConflict = useCallback((choice: 'server' | 'mine') => {
+    const remote = conflictRemote.current
+    const base = conflictBase.current
+    if (!remote || !base) return
+    conflictRemote.current = null
+    conflictBase.current = null
+    setConflicts([])
+    // Merge again from the common base: non-conflicting rows from both sides are kept, the conflicting rows are
+    // taken from the chosen side. Autosave then saves the result on top of the server's revision.
+    revision.current = remote
+    dispatch({ type: 'rebase', base, theirs: remote.data, prefer: choice === 'server' ? 'theirs' : 'mine' })
+    setSave({ state: 'pending', message: 'Saving the merged board…', savedAt: null })
+    setSaveTick((tick) => tick + 1)
+  }, [])
 
   const people = useMemo(() => peopleFromEmployees(employees), [employees])
   const data = useMemo<AppData>(() => {
@@ -335,6 +391,7 @@ export const BoardProvider = ({ employees, children }: { employees: EmployeeRow[
       exportData,
       saveNow,
       reload,
+      conflicts,
       resolveConflict,
     }),
     [
@@ -358,6 +415,7 @@ export const BoardProvider = ({ employees, children }: { employees: EmployeeRow[
       exportData,
       saveNow,
       reload,
+      conflicts,
       resolveConflict,
     ],
   )

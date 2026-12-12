@@ -6,7 +6,7 @@ const ship = { id: 's1', projectId: 'p1', hullNumber: 'H1', startDate: '2026-01-
 
 describe('roles', () => {
   it('only admin reads or writes salary and evaluations', () => {
-    for (const action of ['salary.read', 'salary.write', 'evaluation.read', 'evaluation.write'] as const) {
+    for (const action of ['salary.read', 'salary.write', 'evaluation.read', 'evaluation.write', 'payroll.read', 'template.write'] as const) {
       expect(can('admin', action)).toBe(true);
       expect(can('member', action)).toBe(false);
     }

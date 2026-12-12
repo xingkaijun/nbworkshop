@@ -105,6 +105,8 @@ export function writeParticularsInTx(db: Db, who: Principal, shipId: string, ver
     entity: scope === 'fleet' ? 'fleet' : 'ship',
     entityId: scope === 'fleet' ? '' : shipId,
     summary: `${name} particulars: ${shown}`,
+    // The sheet as it was, so a mistaken edit can be compared and put back.
+    details: { snapshot: current.stored },
   });
   return { shipId, version: nextVersion, fields, custom };
 }

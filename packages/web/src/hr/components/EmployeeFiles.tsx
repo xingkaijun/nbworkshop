@@ -1,7 +1,7 @@
 // The employee's files (résumé, certificates, scans…), stored on the NB Workbench server. Replaces HR2's single
 // résumé link and its "Check Server" WebDAV search: the drawer simply lists what is stored for this employee.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Download, ExternalLink, FileText, Trash2, Upload, X } from 'lucide-react'
+import { Download, ExternalLink, Eye, FileText, Trash2, Upload, X } from 'lucide-react'
 import { EMPLOYEE_FILE_EXTENSIONS, MAX_EMPLOYEE_FILE_BYTES } from '@nbw/shared'
 import { api, type StoredFileWithUrl } from '../../api'
 import { downloadBlob } from '../utils/download'
@@ -24,6 +24,10 @@ export const employeeFileService: EmployeeFileService = {
     downloadBlob(blob, filename)
   },
 }
+
+/** PDFs and photos open in a new tab; the server sends them inline only for these types. */
+const PREVIEW_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png'])
+const previewUrl = (file: StoredFileWithUrl) => (file.url && PREVIEW_TYPES.has(file.contentType) ? `${file.url}?inline=1` : '')
 
 const ACCEPT = EMPLOYEE_FILE_EXTENSIONS.map((ext) => '.' + ext).join(',')
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.')
@@ -111,6 +115,9 @@ export function EmployeeFiles({ employeeId, service, canEdit, legacyLink, onClea
                   <button type="button" className="dx-file-name" onClick={() => download(file)} title={`Download ${file.name}`}>{file.name}</button>
                   <span className="dx-file-meta">{sizeLabel(file.size)} · {dateLabel(file.createdAt)}</span>
                 </div>
+                {previewUrl(file) && (
+                  <a className="iconGhost" href={previewUrl(file)} target="_blank" rel="noopener noreferrer" aria-label={`Preview ${file.name}`} title={`Preview ${file.name}`}><Eye /></a>
+                )}
                 <button type="button" className="iconGhost" onClick={() => download(file)} aria-label={`Download ${file.name}`}><Download /></button>
                 {canEdit && <button type="button" className="iconGhost danger" onClick={() => remove(file)} disabled={busy} aria-label={`Delete ${file.name}`}><Trash2 /></button>}
               </li>
