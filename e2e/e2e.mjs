@@ -332,10 +332,18 @@ const until = async (fn, timeout = 12000) => {
   await page.getByRole('link', { name: 'Attendance' }).click();
   await page.getByText('Daily register').waitFor();
   await page.getByLabel('Pick month').fill('2026-03');
-  await page.getByRole('button', { name: 'Edit attendance' }).click();
-  await page.getByRole('button', { name: 'Wang Wu, 2026-03-04: x. Cycle attendance' }).click();
+  await page.getByRole('button', { name: 'Wang Wu, 2026-03-04: present. Change attendance' }).click();
+  let pick = page.getByRole('dialog', { name: 'Attendance for Wang Wu · 2026-03-04' });
+  await pick.getByRole('button', { name: /Annual leave/ }).click();
   check('attendance cell saves annual leave', await until(async () => (await employee('E3')).records.leave.some((l) => l.startDate === '2026-03-04' && l.type === 'Annual')));
   check('attendance shows leave codes', (await page.locator('.att-board .att-cell.is-al').count()) >= 5);
+  await page.getByRole('button', { name: 'Wang Wu, 2026-03-05: present. Change attendance' }).click();
+  pick = page.getByRole('dialog', { name: 'Attendance for Wang Wu · 2026-03-05' });
+  await pick.getByRole('button', { name: 'Afternoon' }).click();
+  await page.screenshot({ path: `${shots}/hr-attendance-menu.png` });
+  await pick.getByRole('button', { name: /Sick leave/ }).click();
+  check('attendance cell saves an afternoon of sick leave', await until(async () => (await employee('E3')).records.leave.some((l) => l.startDate === '2026-03-05' && l.type === 'Sick' && l.half === 'PM' && l.days === 0.5)));
+  check('half day shows as ½SL', await page.getByRole('button', { name: 'Wang Wu, 2026-03-05: morning present, afternoon sick leave. Change attendance' }).textContent().then((t) => t === '½SL', () => false));
   await page.screenshot({ path: `${shots}/hr-attendance.png` });
 
   await page.getByRole('link', { name: 'Yearly' }).click();
@@ -375,8 +383,9 @@ const until = async (fn, timeout = 12000) => {
   const xml = new PizZip(readFileSync(docPath)).file('word/document.xml').asText();
   check('contract .docx is filled', xml.includes('Zhang San Supervisor 98,765 USD'), xml.slice(-160));
 
-  await page.goto(base + '/hr-calendar');
+  await page.getByRole('link', { name: 'Holidays', exact: true }).click();
   await page.getByText('Calendar Settings').waitFor();
+  await page.screenshot({ path: `${shots}/hr-holidays.png`, fullPage: true });
   await page.getByRole('button', { name: /2025 CN/ }).click();
   check('CN preset imported', await until(async () => JSON.parse((await api(tokens.member, '/api/hr/calendar')).text).holidays.length >= 7));
   check('no console errors (HR admin)', problems.length === 0, problems.join(' | ').slice(0, 300));

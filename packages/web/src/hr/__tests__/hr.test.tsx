@@ -120,14 +120,27 @@ describe('employee drawer (HR2 EmployeeDetail)', () => {
 })
 
 describe('attendance sheet (HR2 AttendanceView)', () => {
-  it('cycles a weekday to annual leave and exports the month as CSV', async () => {
+  it('sets a whole day or a half day from a cell and exports the month as CSV', async () => {
     const onUpdate = vi.fn().mockResolvedValue(true)
     const holidays = [{ id: 'h', startDate: '2026-06-19', endDate: '2026-06-19', name: 'Dragon Boat' }]
-    render(<AttendanceView employees={[employee()]} holidays={holidays} workingDays={[]} onUpdate={onUpdate} />)
+    const halfSick = { id: 's1', type: 'Sick' as const, startDate: '2026-06-02', endDate: '2026-06-02', days: 0.5, status: 'Approved' as const, half: 'PM' as const }
+    const { rerender } = render(<AttendanceView employees={[employee()]} holidays={holidays} workingDays={[]} onUpdate={onUpdate} />)
     fireEvent.change(screen.getByLabelText('Pick month'), { target: { value: '2026-06' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Edit attendance' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Zhang San, 2026-06-01: x. Cycle attendance' }))
-    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ leaves: [expect.objectContaining({ type: 'Annual', startDate: '2026-06-01', endDate: '2026-06-01', status: 'Approved' })] }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zhang San, 2026-06-01: present. Change attendance' }))
+    let menu = screen.getByRole('dialog', { name: 'Attendance for Zhang San · 2026-06-01' })
+    fireEvent.click(within(menu).getByRole('button', { name: /Annual leave/ }))
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ leaves: [{ id: expect.any(String), type: 'Annual', startDate: '2026-06-01', endDate: '2026-06-01', days: 1, status: 'Approved' }] }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // An afternoon of sick leave shows as a half day; the morning can get its own leave.
+    rerender(<AttendanceView employees={[employee({ leaves: [halfSick] })]} holidays={holidays} workingDays={[]} onUpdate={onUpdate} />)
+    const cell = screen.getByRole('button', { name: 'Zhang San, 2026-06-02: morning present, afternoon sick leave. Change attendance' })
+    expect(cell).toHaveTextContent('½SL')
+    fireEvent.click(cell)
+    menu = screen.getByRole('dialog', { name: 'Attendance for Zhang San · 2026-06-02' })
+    expect(within(menu).getByRole('button', { name: 'Morning' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(menu).getByRole('button', { name: /Casual leave/ }))
+    expect(onUpdate.mock.lastCall![0].leaves).toEqual([expect.objectContaining({ type: 'Casual', startDate: '2026-06-02', endDate: '2026-06-02', days: 0.5, half: 'AM' }), halfSick])
 
     let csv = ''
     vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
@@ -142,7 +155,8 @@ describe('attendance sheet (HR2 AttendanceView)', () => {
     const line = csv.split('\n')[1]
     expect(line.startsWith('"Zhang San",x,')).toBe(true)
     expect(line).toContain(',H,') // 19 June holiday
-    expect(line.endsWith(',21,0,0,0,100%')).toBe(true) // 22 working days minus the holiday
+    expect(line).toContain(',x,½SL,x,')
+    expect(line.endsWith(',20.5,0,0,0.5,100%')).toBe(true) // 22 working days minus the holiday; half a day of sick leave
   })
 })
 

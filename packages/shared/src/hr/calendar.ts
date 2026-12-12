@@ -98,6 +98,31 @@ export const findApprovedLeaveOnDate = (employee: Pick<CalendarEmployee, 'leaves
   return (employee.leaves || []).find((leave) => leave.status === 'Approved' && dateStr >= leave.startDate && dateStr <= leave.endDate);
 };
 
+/** All approved leave covering the date (two half days can share a date). */
+export const approvedLeavesOnDate = (employee: Pick<CalendarEmployee, 'leaves'>, date: Date | string): LeaveRecord[] => {
+  const dateStr = typeof date === 'string' ? date : toLocalDateString(date);
+  return (employee.leaves || []).filter((leave) => leave.status === 'Approved' && dateStr >= leave.startDate && dateStr <= leave.endDate);
+};
+
+/**
+ * What each half of the date is taken up by: the approved leave covering the morning and the afternoon.
+ * A whole-day record covers both; undefined means the person is at work for that half.
+ */
+export const leaveHalvesOnDate = (employee: Pick<CalendarEmployee, 'leaves'>, date: Date | string): { AM?: LeaveRecord; PM?: LeaveRecord } => {
+  const result: { AM?: LeaveRecord; PM?: LeaveRecord } = {};
+  for (const leave of approvedLeavesOnDate(employee, date)) {
+    if (leave.half !== 'PM') result.AM ??= leave;
+    if (leave.half !== 'AM') result.PM ??= leave;
+  }
+  return result;
+};
+
+/** Share of the date (0, 0.5 or 1) under approved leave that matches the test. */
+export const leaveShareOnDate = (employee: Pick<CalendarEmployee, 'leaves'>, date: Date | string, test: (leave: LeaveRecord) => boolean): number => {
+  const { AM, PM } = leaveHalvesOnDate(employee, date);
+  return (AM && test(AM) ? 0.5 : 0) + (PM && test(PM) ? 0.5 : 0);
+};
+
 /** Annual-leave balance for a calendar year: entitlement minus approved annual-leave working days (HR2 App.tsx). */
 export function annualLeaveBalance(
   employee: CalendarEmployee & { annualLeaveEntitlement: number },
@@ -110,7 +135,7 @@ export function annualLeaveBalance(
   if (annual.length) {
     for (const date = new Date(year, 0, 1, 12); date.getFullYear() === year; date.setDate(date.getDate() + 1)) {
       const iso = toLocalDateString(date);
-      if (isEmployeeActiveOnDate(employee, iso) && !isEffectiveOffDay(date, holidays, workingDays) && annual.some((leave) => leave.startDate <= iso && leave.endDate >= iso)) used++;
+      if (isEmployeeActiveOnDate(employee, iso) && !isEffectiveOffDay(date, holidays, workingDays)) used += leaveShareOnDate(employee, iso, (leave) => leave.type === 'Annual');
     }
   }
   return (employee.annualLeaveEntitlement ?? 12) - used;

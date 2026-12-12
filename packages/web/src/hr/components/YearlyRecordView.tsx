@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import type { Employee, Holiday, WorkingDay } from '../types';
 import { Calculator, ChevronLeft, ChevronRight, Printer, Search } from 'lucide-react';
 import { APP_LOGO_URL } from '../types';
-import { employmentIntersects, findApprovedLeaveOnDate, isEffectiveOffDay, isEmployeeActiveOnDate, isHoliday, toLocalDateString } from '@nbw/shared';
+import { employmentIntersects, isEffectiveOffDay, isEmployeeActiveOnDate, isHoliday, leaveHalvesOnDate, leaveShareOnDate, toLocalDateString, type LeaveRecord } from '@nbw/shared';
 import { printA4Portrait } from '../utils/print';
 
 interface YearlyRecordViewProps {
@@ -23,13 +23,16 @@ const getDayStatus = (emp: Employee, date: Date, holidays: Holiday[], workingDay
 
       const overtime = (emp.overtime || []).find(o => o.date === dateStr && o.status === 'Approved');
       const offDay = isEffectiveOffDay(date, holidays, workingDays);
-      const leave = findApprovedLeaveOnDate(emp, dateStr);
+      const halves = leaveHalvesOnDate(emp, dateStr);
+      const leave = halves.AM ?? halves.PM;
 
       if (leave && !offDay) {
-         if (leave.type === 'Annual') return { type: 'AL', color: 'bg-green-50 print:bg-green-100', text: 'text-green-700 font-bold', ot: overtime };
-         if (leave.type === 'Casual') return { type: 'CL', color: 'bg-yellow-50 print:bg-yellow-100', text: 'text-yellow-700 font-bold', ot: overtime };
-         if (leave.type === 'Sick') return { type: 'SL', color: 'bg-red-50 print:bg-red-100', text: 'text-red-700 font-bold', ot: overtime };
-         return { type: 'L', color: 'bg-slate-100', text: 'text-slate-700', ot: overtime };
+         // Only part of the day is this leave: a half day, or two halves of different kinds (shown by the morning's).
+         const half = halves.AM !== halves.PM;
+         if (leave.type === 'Annual') return { type: 'AL', half, color: 'bg-green-50 print:bg-green-100', text: 'text-green-700 font-bold', ot: overtime };
+         if (leave.type === 'Casual') return { type: 'CL', half, color: 'bg-yellow-50 print:bg-yellow-100', text: 'text-yellow-700 font-bold', ot: overtime };
+         if (leave.type === 'Sick') return { type: 'SL', half, color: 'bg-red-50 print:bg-red-100', text: 'text-red-700 font-bold', ot: overtime };
+         return { type: 'L', half, color: 'bg-slate-100', text: 'text-slate-700', ot: overtime };
       }
 
       if (offDay) {
@@ -76,11 +79,14 @@ export const YearlyRecordView: React.FC<YearlyRecordViewProps> = ({ employees, h
       const startOfYear = new Date(year, 0, 1);
       const endOfYear = new Date(year, 11, 31);
 
+      const share = (iso: string, type: LeaveRecord['type']) => leaveShareOnDate(selectedEmployee, iso, l => l.type === type);
       for (let d = new Date(startOfYear); d <= endOfYear; d.setDate(d.getDate() + 1)) {
-         const status = getDayStatus(selectedEmployee, d, holidays, workingDays);
-         if (status.type === 'AL') al++;
-         if (status.type === 'CL') cl++;
-         if (status.type === 'SL') sl++;
+         const iso = toLocalDateString(d);
+         // Working days in employment only; a half day counts 0.5.
+         if (!isEmployeeActiveOnDate(selectedEmployee, iso) || isEffectiveOffDay(d, holidays, workingDays)) continue;
+         al += share(iso, 'Annual');
+         cl += share(iso, 'Casual');
+         sl += share(iso, 'Sick');
       }
 
       (selectedEmployee.overtime || []).forEach(o => {
@@ -188,12 +194,12 @@ export const YearlyRecordView: React.FC<YearlyRecordViewProps> = ({ employees, h
                                     return (
                                        <div
                                           key={date.getDate()}
-                                          title={`${toLocalDateString(date)}: ${status.type || 'Outside employment'}${status.ot ? ', approved overtime' : ''}`}
+                                          title={`${toLocalDateString(date)}: ${'half' in status && status.half ? 'half day ' : ''}${status.type || 'Outside employment'}${status.ot ? ', approved overtime' : ''}`}
                                           className={`h-6 border-b border-r border-slate-100 flex items-center justify-center relative ${status.color} ${printClass} print:border-slate-200`}
                                        >
                                           <span className={`z-10 ${status.text} ${status.ot ? 'font-bold underline decoration-teal-600 decoration-2' : ''} print:text-inherit`}>
                                              {date.getDate()}
-                                             {['AL', 'CL', 'SL', 'L', 'H'].includes(status.type) && <small className="yr-date-code">{status.type}</small>}
+                                             {['AL', 'CL', 'SL', 'L', 'H'].includes(status.type) && <small className="yr-date-code">{'half' in status && status.half ? '½' : ''}{status.type}</small>}
                                           </span>
                                           {status.ot && <div className="absolute top-0.5 right-0.5 w-1 h-1 bg-teal-600 rounded-full print:bg-teal-600"></div>}
                                        </div>

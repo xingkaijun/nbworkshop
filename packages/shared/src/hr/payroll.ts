@@ -1,6 +1,8 @@
 // Ported from HR2 utils/payroll.ts. Keeps HR2's 21.75-day divisor and paid-leave policy (Annual and Sick are paid).
-import type { SalaryRecord } from '../employee';
-import { employmentRanges, findApprovedLeaveOnDate, isEffectiveOffDay, isEmployeeActiveOnDate, toLocalDateString } from './calendar';
+import type { LeaveRecord, SalaryRecord } from '../employee';
+import { approvedLeavesOnDate, employmentRanges, isEffectiveOffDay, isEmployeeActiveOnDate, toLocalDateString } from './calendar';
+
+const isPaid = (leave: LeaveRecord) => leave.type === 'Annual' || leave.type === 'Sick';
 import type { CalendarEmployee, Holiday, WorkingDay } from './types';
 
 export interface PayrollEmployee extends CalendarEmployee {
@@ -44,10 +46,14 @@ export function calculateMonthlyPayroll(employee: PayrollEmployee, month: string
     const iso = toLocalDateString(date);
     if (!isEmployeeActiveOnDate(employee, iso)) continue;
     potentialWorkingDays++;
-    const leave = findApprovedLeaveOnDate(employee, iso);
-    const paid = !leave || leave.type === 'Annual' || leave.type === 'Sick';
-    if (leave && employee.leaves.some((l) => l.status === 'Approved' && l.startDate <= iso && l.endDate >= iso && (l.type === 'Annual' || l.type === 'Sick') !== paid)) overlapConflict = true;
-    if (paid) actualPaidDays++;
+    const leaves = approvedLeavesOnDate(employee, iso);
+    // Morning and afternoon count half a day each; a half without leave is worked and paid.
+    for (const other of ['PM', 'AM'] as const) {
+      const covering = leaves.filter((l) => l.half !== other);
+      if (!covering.length || isPaid(covering[0])) actualPaidDays += 0.5;
+      // Paid and unpaid approved leave on the same half cannot be settled automatically.
+      if (covering.some((l) => isPaid(l) !== isPaid(covering[0]))) overlapConflict = true;
+    }
   }
   const eligible = (employee.salaryHistory || []).filter((s) => s.effectiveDate <= to).sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
   const initial = eligible.filter((s) => s.effectiveDate <= from).at(-1);
