@@ -70,10 +70,11 @@ const until = async (fn, timeout = 12000) => {
   await dates.nth(0).fill('2027-01-01');
   await dates.nth(1).fill('2027-02-01');
   await dates.nth(2).fill('2027-03-01');
-  await dates.nth(3).fill('2027-02-15'); // wrong order on purpose
+  // nth(3) is the optional trial date; nth(4) is delivery.
+  await dates.nth(4).fill('2027-02-15'); // wrong order on purpose
   await page.getByRole('button', { name: 'Save ship' }).click();
   check('rejects dates out of order', await page.getByText('Dates must be in order').isVisible());
-  await dates.nth(3).fill('2027-04-01');
+  await dates.nth(4).fill('2027-04-01');
   await page.getByRole('button', { name: 'Save ship' }).click();
   await page.getByRole('cell', { name: 'H9101', exact: true }).waitFor();
 
