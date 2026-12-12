@@ -29,6 +29,8 @@ const MESSAGES: Record<string, string> = {
   invalid_custom_particular: 'Every added item needs a name.',
   account_exists: 'This employee already has a sign-in account.',
   no_disable_request: 'There is no request about this sign-in account to retry.',
+  provision_in_progress: 'A sign-in account is already being created for this employee. Wait a moment, then reload the page.',
+  employee_not_active: 'Sign-in accounts are only created for active employees.',
 }
 
 export class ApiError extends Error {
@@ -87,6 +89,8 @@ export interface Session {
   logoutUrl: string
   canSeeSalary: boolean
   canEditParticulars: boolean
+  /** Company email domains that get a sign-in account. */
+  accountEmailDomains?: string[]
 }
 
 export type EmployeeRecords = Partial<{ [K in RecordKind]: RecordKinds[K][] }>
@@ -168,8 +172,9 @@ export const api = {
   async replaceRecords<K extends RecordKind>(id: string, kind: K, version: number, records: RecordKinds[K][]): Promise<{ employee: EmployeeRow; records: EmployeeRecords }> {
     return (await request(`/api/employees/${encodeURIComponent(id)}/records/${kind}`, json('PUT', { version, records }))).json()
   },
-  async deleteEmployee(id: string, version: number): Promise<void> {
-    await request(`/api/employees/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' })
+  /** `account`: what happened to the deleted employee's sign-in account (a request to admins to disable it). */
+  async deleteEmployee(id: string, version: number): Promise<{ ok: true; account?: AccountDisableOutcome }> {
+    return (await request(`/api/employees/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' })).json()
   },
   async hrRecords(signal?: AbortSignal): Promise<Record<string, EmployeeRecords>> {
     return ((await (await request('/api/hr/records', { signal })).json()) as { records: Record<string, EmployeeRecords> }).records

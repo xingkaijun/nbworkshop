@@ -1,7 +1,7 @@
 // The people directory, ported from HR2 App.tsx (overview KPIs, project tiles, people cards or table, the employee
 // dossier drawer and the new-employee form). HR2's "active" and "resigned" (Alumni) views are /directory and /alumni;
 // /directory/:id and /alumni/:id open an employee's drawer, so a link opens the same person.
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AlertCircle, ArrowRight, Download, FolderOpen, LayoutGrid, List, Plus, Printer, Search, UserMinus, Users, X } from 'lucide-react'
 import { annualLeaveBalance, reactivateEmployee, toLocalDateString as toLocalDate } from '@nbw/shared'
@@ -50,7 +50,16 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
   const [newEmployee, setNewEmployee] = useState<Partial<Employee>>(EMPTY_DRAFT)
   const [, setDetailDirty] = useState(false)
   // A just-created account: the temporary password lives here until the dialog is closed, and nowhere else.
-  const [createdAccount, setCreatedAccount] = useState<{ fullName: string; username: string; tempPassword: string } | null>(null)
+  const [createdAccount, setCreatedAccount] = useState<{ fullName: string; username: string; tempPassword: string; linkSaved: boolean } | null>(null)
+  // Set synchronously on click, so a double click cannot send a second request before the page re-renders.
+  const inFlight = useRef(false)
+  const once = <T,>(work: () => Promise<T>): Promise<T> | undefined => {
+    if (inFlight.current) return undefined
+    inFlight.current = true
+    return work().finally(() => {
+      inFlight.current = false
+    })
+  }
   const toLocalDateString = toLocalDate
   const addFormDirty = showAddEmployeeModal && JSON.stringify(newEmployee) !== JSON.stringify(EMPTY_DRAFT)
   const departments = useMemo(() => [...new Set([...DEPARTMENT_OPTIONS, ...employees.map((e) => e.department)])].sort(), [employees])
@@ -135,7 +144,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
   }
 
   const handleAddNewEmployee = () => {
-    if (!canEdit) return
+    if (!canEdit || inFlight.current) return
     const fullName = newEmployee.fullName?.trim() || ''
     let emailToSave = newEmployee.email?.trim() || ''
     if (emailToSave && !emailToSave.includes('@')) emailToSave += '@pgnewbuilding.com'
@@ -143,24 +152,28 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
       alert('Enter a name and a valid email address.')
       return
     }
-    hr.createEmployee({
-      ...newEmployee,
-      fullName,
-      email: emailToSave,
-      photoUrl: '',
-      projectId: newEmployee.projectId || 'Unassigned',
-      joiningDate: newEmployee.joiningDate || toLocalDateString(),
-    }).then(({ employee: created, account }) => {
+    void once(() =>
+      hr.createEmployee({
+        ...newEmployee,
+        fullName,
+        email: emailToSave,
+        photoUrl: '',
+        projectId: newEmployee.projectId || 'Unassigned',
+        joiningDate: newEmployee.joiningDate || toLocalDateString(),
+      }),
+    )?.then(({ employee: created, account }) => {
       setSearchQuery('')
       resetAddEmployee()
       setSelectedEmployee(created)
-      if (account.status === 'created') setCreatedAccount({ fullName: created.fullName, username: account.username, tempPassword: account.tempPassword })
+      if (account.status === 'created')
+        setCreatedAccount({ fullName: created.fullName, username: account.username, tempPassword: account.tempPassword, linkSaved: account.linkSaved })
     }, () => undefined)
   }
 
   const handleCreateAccount = (employee: Employee) => {
-    void hr.createAccount(employee.id).then((account) => {
-      if (account.status === 'created') setCreatedAccount({ fullName: employee.fullName, username: account.username, tempPassword: account.tempPassword })
+    void once(() => hr.createAccount(employee.id))?.then((account) => {
+      if (account.status === 'created')
+        setCreatedAccount({ fullName: employee.fullName, username: account.username, tempPassword: account.tempPassword, linkSaved: account.linkSaved })
     }, () => undefined)
   }
   const handleRetryDisable = (empId: string) => void hr.retryDisableRequest(empId).catch(() => undefined)
@@ -194,7 +207,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
         <>
           <SaveBanner saving={hr.saving} message={hr.message} onDismiss={hr.clearMessage} />
           {notice && (
-            <AccountNoticeBanner notice={notice} busy={hr.saving} onRetry={() => handleRetryDisable(notice.employeeId)} onDismiss={() => hr.showAccountNotice(null)} />
+            <AccountNoticeBanner notice={notice} busy={hr.saving} domains={session.accountEmailDomains} onRetry={() => handleRetryDisable(notice.employeeId)} onDismiss={() => hr.showAccountNotice(null)} />
           )}
         </>
       }
@@ -772,7 +785,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
               <button onClick={closeAddEmployee} className="nbins-button secondary">
                 Cancel
               </button>
-              <button onClick={handleAddNewEmployee} className="nbins-button">
+              <button onClick={handleAddNewEmployee} className="nbins-button" disabled={hr.saving} aria-busy={hr.saving}>
                 Create Profile
               </button>
             </div>

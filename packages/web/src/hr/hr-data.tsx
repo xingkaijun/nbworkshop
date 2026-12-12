@@ -203,7 +203,9 @@ export function HrProvider({ children }: { children: ReactNode }) {
         put(row)
         const empty = Object.fromEntries(MEMBER_KINDS.map((k) => [k, []]))
         setRecords((all) => ({ ...all, [row.id]: empty }))
-        if (account.status !== 'created') setAccountNotice({ employeeId: row.id, fullName: row.fullName, email: row.email, kind: 'provision', result: account })
+        // Nothing to say about an employee created as Resigned: they do not get an account.
+        if (account.status !== 'created' && account.status !== 'skipped')
+          setAccountNotice({ employeeId: row.id, fullName: row.fullName, email: row.email, kind: 'provision', result: account })
         return { employee: compose(row, empty), account }
       }),
     [run, put],
@@ -236,7 +238,10 @@ export function HrProvider({ children }: { children: ReactNode }) {
       run(id, async () => {
         const current = byId.current.get(id)
         if (!current) return
-        await api.deleteEmployee(id, current.version)
+        const { account } = await api.deleteEmployee(id, current.version)
+        // A linked account: say whether admins were asked to disable it (and what to do by hand when not).
+        if (account && account.status !== 'not_linked')
+          setAccountNotice({ employeeId: id, fullName: current.fullName, email: current.email, kind: 'disable', result: account })
         reloadRows()
         setRecords((all) => {
           const rest = { ...all }

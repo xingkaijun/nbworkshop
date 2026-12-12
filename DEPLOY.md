@@ -47,6 +47,7 @@ node packages/api/dist/cli.mjs import-board board-backup.json
 node packages/api/dist/cli.mjs check
 ```
 
+- `--force` 重新导入改变了员工状态(Active ↔ Resigned)时,有关联登录账号的员工会自动提交停用申请/撤回(见第 6 节),并在输出里列出结果或需要手动处理的用户名。
 - `import-hr2` 遇到任何一条不合法的记录(员工、子记录、节假日、简历或模板文件)会整体中止并列出原因,不会导入一半。库里已有员工时需要加 `--force`。
 - 带 `--files` 时:员工的简历链接指向的文件如果在文件夹里,会存进 NB Workbench,链接改为站内地址;找不到的会在输出里列出,链接保持原样。文件夹里以 `cont` 开头的 `.docx` 会存为合同模板。不带 `--files` 时简历链接原样保留(仍指向 WebDAV)。
 - HR2 的 WebDAV 加密备份(`employees.json` 加密版)不能直接导入;请用 HR2 的数据库文件,或先在 HR2 里导出未加密的 JSON。
@@ -130,19 +131,42 @@ Directory(卡片 + 员工抽屉)、Attendance(考勤表)、Yearly(年历)、Cont
 ### 新员工自动开账号、离职申请停用
 
 - **新建员工**(Directory → Add employee → Create Profile):员工先保存,然后 NB Workbench 调 kjx-auth 的
-  `POST /api/service/users` 建账号。用户名 = 公司邮箱 `@` 之前的部分(`john.doe@pgnewbuilding.com` → `john.doe`),
-  必须符合 `^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$`,否则不调 Auth,提示先改邮箱。角色由 Auth 决定(只给 NBINS `inspector`),这里不发送角色。
+  `POST /api/service/users` 建账号,总是带 `externalRef` = `nbworkshop:<员工 id>`。**只给状态为 Active 的员工建账号**;
+  直接建成 Resigned 的员工不调 Auth(结果 `skipped` / `not_active`),抽屉里也不显示 **Create sign-in account**。
+  用户名 = 公司邮箱 `@` 之前的部分,转成小写(`John.Doe@PGNewbuilding.com` → `john.doe`)。邮箱域名必须在
+  `NBW_ACCOUNT_EMAIL_DOMAINS` 里(默认 `pgnewbuilding.com`),否则不调 Auth,提示 `email_domain_not_allowed`;
+  用户名还必须符合 `^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$`,否则提示先改邮箱。角色由 Auth 决定(只给 NBINS `inspector`),这里不发送角色。
   成员(`member`)也可以操作。临时密码只在弹窗里显示一次,由创建的人当面告诉新同事;它不写入数据库、变更记录或日志。
-  Auth 失败(用户名已被占用、限流、连不上等)不影响员工保存;之后可在员工抽屉里点 **Create sign-in account** 重试。
-  用户名已被占用时不会自动关联已有账号(避免把别人的账号绑给这个员工),请管理员在 Auth 里核对。
-- **离职**(状态 Active → Resigned):保存后向 Auth 提交停用申请(`POST /api/service/disable-requests`,生效日期 = 离职日期,
-  `externalRef` = `nbworkshop:<员工 id>`),由 Auth 管理员审批停用。**重新入职**(Resigned → Active)时撤回申请。
+- **超时与重试**:每次调用(含取令牌)总共最多 8 秒,建账号不自动重试。超时或失败不影响员工保存;之后在抽屉里点
+  **Create sign-in account** 重试。因为带了同一个 `externalRef`,Auth 会“重放”之前已建的账号(`replayed: true`),
+  发一个新的临时密码(旧的作废),不会建出第二个账号。
+  - 那个账号已经完成首次登录(`409 account_in_use`)或已被停用(`409 account_disabled`):直接关联该账号,
+    不发密码(结果 `linked_existing`;停用的会提示请管理员在 Auth 里重新启用)。
+  - 账号建好了但关联没能写进数据库:仍把临时密码显示给操作人,并提示 “retry to save the link”(`linkSaved: false`);
+    过一分钟再点一次即可安全重放并保存关联(会发新密码,前一个作废)。
+  - 同一员工同时只能有一个建账号请求(两次点击、两个标签页):第二个返回 `409 provision_in_progress`。
+    超过 60 秒的占用视为失效。
+  - 用户名已被占用(`username_taken`,不是这个员工的账号)时不会自动关联,请管理员在 Auth 里核对。
+- **离职**(状态 Active → Resigned):保存后向 Auth 提交停用申请(`POST /api/service/disable-requests`,只用已关联的 `userId`,
+  生效日期 = 离职日期,`externalRef` = `nbworkshop:<员工 id>`),由 Auth 管理员审批停用。**重新入职**(Resigned → Active)时撤回申请;
+  若 Auth 回复账号已停用(`userActive: false`),状态为 `account_disabled`,提示请管理员在 Auth 里重新启用。
+  员工没有关联账号时**不调 Auth**(不会按邮箱猜用户名),状态 `not_linked`,提示 “No linked sign-in account. Ask an admin to check Auth manually.”
   失败不影响人事保存,抽屉里显示 “Request to admins failed”,可点 **Retry**。这些状态单独保存,不改变员工版本号,不会引起编辑冲突。
-- 每次操作和结果都记在 Activity 里(`account.provision`、`account.provision_failed`、`account.disable_request` 等)。
+- **删除员工**(管理员):删除提交后,若员工有关联账号,提交停用申请(原因 “Employee record deleted in NB Workbench”)。
+  接口返回 `{ ok: true, account }`;失败会记录在 Activity,页面提示管理员到 Auth 里手动停用该用户名。
+- **HR2 重新导入**(`import-hr2 --force`):导入后,对状态 Active ↔ Resigned 变化且有关联账号的员工,发同样的停用申请/撤回
+  (需要配置了下面的服务客户端),并打印结果;没配置时打印需要管理员手动处理的用户名清单。
+- 每次操作和结果都记在 Activity 里(`account.provision`、`account.provision_failed`、`account.link_existing`、
+  `account.link_save_failed`、`account.disable_request`、`account.disable_not_linked` 等)。
 
 ### 配置
 
-1. 在 Auth 管理面板为 NB Workbench 建一个服务客户端(client_credentials),允许调用上述 `/api/service/*` 接口(audience `kjx-auth`)。
+1. **Auth 管理员**在 Auth 管理面板为 NB Workbench 建一个服务客户端 `nbworkshop`(client_credentials),允许调用上述
+   `/api/service/*` 接口(audience `kjx-auth`),并设置:
+   - 应用范围(apps)包含 `nbins`(以及 `nbworkshop` 自己):停用申请/撤回只对“本客户端建的账号”或“在本客户端应用里有角色的账号”有效,
+     其他账号一律 `404 user_not_found`,管理员账号会被拒绝;
+   - `provisionRoles` = `{"nbins":"inspector"}`:新账号只获得 NBINS 检验员角色。
+   - 建账号和停用申请都有限流(`429 rate_limited`,所有尝试都计数),页面会提示稍后再试。
 2. 在 `/etc/nbworkshop/nbworkshop.env`(`root:nbworkshop`,`0640`)里加:
 
    ```bash
@@ -150,15 +174,25 @@ Directory(卡片 + 员工抽屉)、Attendance(考勤表)、Yearly(年历)、Cont
    KJX_TOKEN_URL=http://127.0.0.1:8090/oauth/token       # 可省略,默认 KJX_SERVICE_URL + /oauth/token
    NBW_KJX_CLIENT_ID=nbworkshop
    NBW_KJX_CLIENT_SECRET=<密钥>
+   NBW_ACCOUNT_EMAIL_DOMAINS=pgnewbuilding.com           # 可省略;逗号分隔,只有这些域名的邮箱才建账号
    ```
 
    密钥只放在这个文件里,不进仓库,不写日志。只设了 ID 或只设了密钥时服务拒绝启动。地址必须是 HTTPS 或本机 HTTP。
-3. `systemctl restart nbworkshop`。
+   CLI(`import-hr2`)也读取同样的变量;要让重新导入自动发停用申请,运行 CLI 的 shell 里需要有这些变量
+   (例如 `set -a; . /etc/nbworkshop/nbworkshop.env; set +a`,不要把密钥写在命令行参数里)。没有时 CLI 只打印需要手动处理的用户名。
+3. `systemctl restart nbworkshop`(数据库迁移 `007_auth_provision_claim` 在启动时自动执行)。
 
 ### 给 NBINS 的船期接口
 
-NBINS 在本机调用 `http://127.0.0.1:8791/api/service/ship-milestones`(可加 `?hull=H2401`;不区分大小写,忽略空格和开头的 `H`/`H-`;
-不带 `hull` 时返回所有启用项目的船),返回每条船的开工、进坞、出坞、试航、交船日期(未填的日期不返回,按日期排序)。
+NBINS 在本机调用 `http://127.0.0.1:8791/api/service/ship-milestones?hull=H2401`。**`hull` 必填**,必须符合
+`^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$`,否则 `400 invalid_hull`(不再支持不带 `hull` 取全部船)。匹配时不区分大小写,
+忽略空格和开头的 `H`/`H-`;项目被隐藏的船也能查到。返回:
+
+```json
+{ "ships": [ { "hullNumber": "H2401", "milestones": [ { "key": "start", "label": "Start", "date": "2026-01-01" } ] } ] }
+```
+
+每条船只有船号和开工、进坞、出坞、试航、交船日期(未填的日期不返回,按日期排序);不再返回 `projectId`、`projectName`(数据最小化)。
 
 - 只认 `Authorization: Bearer <服务令牌>`:Auth 签发、`typ` 为 `svc+jwt`、audience `nbworkshop`、scope 含 `ships:read`。
   用户令牌(`X-Auth-Token`)在这里无效,服务令牌在其他路径也无效。只支持 GET。

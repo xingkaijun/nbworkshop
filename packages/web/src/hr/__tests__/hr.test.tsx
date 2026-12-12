@@ -283,7 +283,7 @@ describe('sign-in accounts', () => {
     const created = row({ id: 'e9', fullName: 'John Doe', email: 'john.doe@pgnewbuilding.com', account: { userId: 'u9', username: 'john.doe', disableStatus: '' } })
     mockApi.createEmployee.mockImplementation(async () => {
       mockEmployees.list = [row(), created]
-      return { employee: created, account: { status: 'created', username: 'john.doe', tempPassword: 'Temp-Pass-123', roles: { nbins: 'inspector' } } }
+      return { employee: created, account: { status: 'created', username: 'john.doe', tempPassword: 'Temp-Pass-123', roles: { nbins: 'inspector' }, replayed: false, linkSaved: true } }
     })
     const view = await renderDirectory()
     fireEvent.click(await screen.findByRole('button', { name: /Add employee/ }))
@@ -303,8 +303,8 @@ describe('sign-in accounts', () => {
 
   it('shows a notice when no account was made, and creates it from the drawer', async () => {
     mockSession.user.role = 'member'
-    mockEmployees.list = [row()]
-    mockApi.createAccount.mockResolvedValue({ employee: row(), account: { status: 'failed', error: 'username_taken' } })
+    mockEmployees.list = [row({ email: 'zs@pgnewbuilding.com' })]
+    mockApi.createAccount.mockResolvedValue({ employee: row({ email: 'zs@pgnewbuilding.com' }), account: { status: 'failed', error: 'username_taken' } })
     await renderDirectory('/directory/e1')
     expect(await screen.findByText('No sign-in account linked.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Create sign-in account/ }))
@@ -339,6 +339,114 @@ describe('sign-in accounts', () => {
     rerender(<AccountNoticeBanner notice={result.current.accountNotice!} busy={false} onRetry={onRetry} onDismiss={vi.fn()} />)
     expect(screen.getByRole('status')).toHaveTextContent("Admins were asked to disable zs's sign-in account.")
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+})
+
+describe('sign-in account lifecycle', () => {
+  const renderDirectory = async (path = '/directory') => {
+    const { MemoryRouter, Route, Routes } = await import('react-router-dom')
+    const { default: DirectoryPage } = await import('../pages/DirectoryPage')
+    mockApi.hrRecords.mockResolvedValue({ e1: { contract: [], leave: [], overtime: [], projectHistory: [], remark: [] } })
+    mockApi.calendar.mockResolvedValue({ holidays: [], workingDays: [], revision: 0 })
+    return render(
+      <HrProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/directory" element={<DirectoryPage view="active" />} />
+            <Route path="/directory/:id" element={<DirectoryPage view="active" />} />
+            <Route path="/alumni" element={<DirectoryPage view="resigned" />} />
+            <Route path="/alumni/:id" element={<DirectoryPage view="resigned" />} />
+          </Routes>
+        </MemoryRouter>
+      </HrProvider>,
+    )
+  }
+  const banner = async (notice: Parameters<typeof import('../components/AccountPanel').AccountNoticeBanner>[0]['notice'], domains?: string[]) => {
+    const { AccountNoticeBanner } = await import('../components/AccountPanel')
+    return render(<AccountNoticeBanner notice={notice} busy={false} domains={domains} onRetry={vi.fn()} onDismiss={vi.fn()} />)
+  }
+  const base = { employeeId: 'e1', fullName: 'Zhang San', email: 'zs@pgnewbuilding.com' }
+
+  it('sends Create Profile once on a double click, and not again while the request is in flight', async () => {
+    mockSession.user.role = 'member'
+    mockEmployees.list = [row()]
+    let finish!: (value: unknown) => void
+    mockApi.createEmployee.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    await renderDirectory()
+    fireEvent.click(await screen.findByRole('button', { name: /Add employee/ }))
+    fireEvent.change(screen.getByLabelText('Full Name *'), { target: { value: 'John Doe' } })
+    fireEvent.change(screen.getByLabelText('Email *'), { target: { value: 'john.doe' } })
+    const button = screen.getByRole('button', { name: 'Create Profile' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    // While the request runs the form cannot be sent again (the dialog is hidden until it settles).
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Create Profile' })).not.toBeInTheDocument())
+    expect(mockApi.createEmployee).toHaveBeenCalledTimes(1)
+    const created = row({ id: 'e9', fullName: 'John Doe' })
+    await act(async () => finish({ employee: created, account: { status: 'disabled' } }))
+  })
+
+  it('sends Create sign-in account once on a double click, and warns when the link was not saved', async () => {
+    mockSession.user.role = 'member'
+    mockEmployees.list = [row({ email: 'zs@pgnewbuilding.com' })]
+    let finish!: (value: unknown) => void
+    mockApi.createAccount.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    await renderDirectory('/directory/e1')
+    const button = await screen.findByRole('button', { name: /Create sign-in account/ })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(mockApi.createAccount).toHaveBeenCalledTimes(1)
+    await act(async () =>
+      finish({ employee: row(), account: { status: 'created', username: 'zs', tempPassword: 'Temp-9', roles: {}, replayed: true, linkSaved: false } }),
+    )
+    const dialog = await screen.findByRole('dialog', { name: 'Account created for Zhang San' })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/Retry to save the link/)
+  })
+
+  it('does not offer an account for a resigned employee', async () => {
+    mockEmployees.list = [row({ status: 'Resigned', resignationDate: '2026-01-31' })]
+    await renderDirectory('/alumni/e1')
+    expect(await screen.findByText('No sign-in account linked.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Create sign-in account/ })).not.toBeInTheDocument()
+  })
+
+  it('explains each outcome in plain words', async () => {
+    let view = await banner({ ...base, kind: 'disable', result: { action: 'disable', status: 'not_linked' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('No linked sign-in account. Ask an admin to check Auth manually.')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    view.unmount()
+    view = await banner({ ...base, kind: 'disable', result: { action: 'withdraw', status: 'account_disabled', username: 'zs', withdrawn: true } })
+    expect(screen.getByRole('alert')).toHaveTextContent("This person's sign-in account is disabled in Auth. Ask an admin to re-enable it.")
+    view.unmount()
+    view = await banner({ ...base, kind: 'disable', result: { action: 'delete', status: 'failed', username: 'zs', error: 'unavailable' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Disable zs in Auth manually.')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    view.unmount()
+    view = await banner({ ...base, kind: 'provision', result: { status: 'linked_existing', username: 'zs', accountDisabled: true, linkSaved: true } })
+    expect(screen.getByRole('alert')).toHaveTextContent(/now linked; no new password was issued\. The account is disabled in Auth/)
+    view.unmount()
+    view = await banner({ ...base, kind: 'provision', result: { status: 'failed', error: 'email_domain_not_allowed' } }, ['pgnewbuilding.com', 'pg-sg.com'])
+    expect(screen.getByRole('alert')).toHaveTextContent('only created for company emails (@pgnewbuilding.com, @pg-sg.com)')
+    view.unmount()
+  })
+
+  it('tells the admin what happened to the account of a deleted employee', async () => {
+    mockEmployees.list = [row({ account: { userId: 'u1', username: 'zs', disableStatus: '' } })]
+    mockApi.deleteEmployee.mockResolvedValue({ ok: true, account: { action: 'delete', status: 'failed', username: 'zs', error: 'rate_limited' } })
+    const wrapper = ({ children }: { children: ReactNode }) => <HrProvider>{children}</HrProvider>
+    const { result } = renderHook(() => useHr(), { wrapper })
+    await waitFor(() => expect(result.current.employees).toHaveLength(1))
+    await act(async () => {
+      await result.current.deleteEmployee('e1')
+    })
+    expect(result.current.accountNotice).toMatchObject({ kind: 'disable', fullName: 'Zhang San', result: { action: 'delete', status: 'failed', username: 'zs' } })
+    mockApi.deleteEmployee.mockResolvedValue({ ok: true, account: { action: 'delete', status: 'not_linked' } })
+    act(() => result.current.showAccountNotice(null))
+    await act(async () => {
+      await result.current.deleteEmployee('e1')
+    })
+    expect(result.current.accountNotice).toBeNull()
   })
 })
 

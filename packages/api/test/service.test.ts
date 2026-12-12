@@ -37,42 +37,61 @@ const bearer = (token: string) => ({ authorization: 'Bearer ' + token });
 const milestones = '/api/service/ship-milestones';
 
 describe('GET /api/service/ship-milestones', () => {
-  it('answers a service token with scope ships:read: active-project ships, dates in order, empty dates left out', async () => {
-    const res = await get(milestones, bearer(h.serviceToken('ships:read')));
+  const ask = (hull: string, token = h.serviceToken('ships:read')) => get(`${milestones}?hull=${encodeURIComponent(hull)}`, bearer(token));
+
+  it('answers a service token with scope ships:read: the hull number and its dates in order, empty dates left out', async () => {
+    const res = await ask('H2401');
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     const body = await json(res);
-    expect(body.ships.map((s: { hullNumber: string }) => s.hullNumber)).toEqual(['H2401', 'H2402']);
-    expect(body.ships[0]).toEqual({
-      hullNumber: 'H2401',
-      projectId: 'p1',
-      projectName: 'VLEC',
-      milestones: [
-        { key: 'start', label: 'Start', date: '2026-01-01' },
-        { key: 'dockIn', label: 'Dock in', date: '2026-02-01' },
-        { key: 'dockOut', label: 'Dock out', date: '2026-03-01' },
-        { key: 'delivery', label: 'Delivery', date: '2026-05-01' },
+    // Only the hull number and the milestones: nothing about the project.
+    expect(body).toEqual({
+      ships: [
+        {
+          hullNumber: 'H2401',
+          milestones: [
+            { key: 'start', label: 'Start', date: '2026-01-01' },
+            { key: 'dockIn', label: 'Dock in', date: '2026-02-01' },
+            { key: 'dockOut', label: 'Dock out', date: '2026-03-01' },
+            { key: 'delivery', label: 'Delivery', date: '2026-05-01' },
+          ],
+        },
       ],
     });
-    expect(body.ships[1].milestones.map((m: { key: string }) => m.key)).toEqual(['start', 'dockIn', 'dockOut', 'trial', 'delivery']);
-    expect(body.ships[1].milestones[3]).toEqual({ key: 'trial', label: 'Sea trial', date: '2026-05-01' });
+    const second = await json(ask('H2402'));
+    expect(second.ships[0].milestones.map((m: { key: string }) => m.key)).toEqual(['start', 'dockIn', 'dockOut', 'trial', 'delivery']);
+    expect(second.ships[0].milestones[3]).toEqual({ key: 'trial', label: 'Sea trial', date: '2026-05-01' });
   });
 
-  it('matches the hull without case, whitespace or a leading H / H-', async () => {
+  it('matches the hull without case, inner spaces or a leading H / H-', async () => {
     const token = h.serviceToken('ships:read other:scope');
-    for (const hull of ['H2401', 'h2401', 'H-2401', '2401', ' h 2401 ', 'h-2401']) {
-      const body = await json(get(`${milestones}?hull=${encodeURIComponent(hull)}`, bearer(token)));
+    for (const hull of ['H2401', 'h2401', 'H-2401', '2401', 'h 2401', 'h-2401']) {
+      const body = await json(ask(hull, token));
       expect(body.ships.map((s: { hullNumber: string }) => s.hullNumber), hull).toEqual(['H2401']);
     }
-    expect((await json(get(`${milestones}?hull=9999`, bearer(token)))).ships).toEqual([]);
-    expect((await json(get(`${milestones}?hull=`, bearer(token)))).ships).toEqual([]);
-    // An asked-for hull is found even when its project is hidden.
-    expect((await json(get(`${milestones}?hull=h1901`, bearer(token)))).ships[0].projectName).toBe('Old LNG');
+    expect((await json(ask('9999', token))).ships).toEqual([]);
+    // An asked-for hull is found even when its project is hidden; the project is still not named.
+    const hidden = await json(ask('h1901', token));
+    expect(hidden.ships).toEqual([expect.objectContaining({ hullNumber: 'H1901' })]);
+    expect(Object.keys(hidden.ships[0])).toEqual(['hullNumber', 'milestones']);
     expect(normalizeHull('H-2401')).toBe('2401');
   });
 
+  it('requires a hull of letters, digits, spaces, dashes and underscores (400 invalid_hull)', async () => {
+    const token = h.serviceToken('ships:read');
+    const noHull = await get(milestones, bearer(token));
+    expect(noHull.status).toBe(400);
+    expect((await json(noHull)).code).toBe('invalid_hull');
+    for (const hull of ['', ' h2401', '-2401', 'H2401;', '../H2401', 'H2401%', 'H\u00e92401', 'A'.repeat(33), 'H2401\n']) {
+      const res = await ask(hull, token);
+      expect(res.status, JSON.stringify(hull)).toBe(400);
+      expect((await json(res)).code).toBe('invalid_hull');
+    }
+    expect((await ask('A'.repeat(32), token)).status).toBe(200);
+  });
+
   it('refuses a token without the scope (403) and anything that is not a valid service token (401)', async () => {
-    const wrongScope = await get(milestones, bearer(h.serviceToken('directory:read')));
+    const wrongScope = await get(milestones + '?hull=H2401', bearer(h.serviceToken('directory:read')));
     expect(wrongScope.status).toBe(403);
     expect((await json(wrongScope)).code).toBe('insufficient_scope');
     expect((await get(milestones)).status).toBe(401);

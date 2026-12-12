@@ -1,10 +1,12 @@
 import type { KjxServiceConfig } from './config';
-import { createKjxServiceTokenClient } from './vendor/kjx-auth-client';
 
 /**
  * kjx-auth's service endpoints for sign-in accounts: create an account for a new employee, and ask the auth admins
  * to disable (or no longer disable) a leaver's account. Calls go to the loopback auth service with a
  * client_credentials token (audience `kjx-auth`).
+ *
+ * Each call has one deadline (KJX_BUDGET_MS) that covers the token request and the call itself, so a hanging auth
+ * service never holds a request longer than that.
  *
  * Nothing here logs or throws with a response body: the create call returns a temporary password, and only the
  * caller decides where it goes (to the member who created the employee, nowhere else).
@@ -23,10 +25,18 @@ export type AccountErrorCode =
   | 'insufficient_scope'
   | 'username_taken'
   | 'user_not_found'
+  | 'account_in_use'
+  | 'account_disabled'
   | 'rate_limited'
   | 'unavailable';
 
 export type AccountResult<T> = { ok: true; value: T } | { ok: false; error: AccountErrorCode };
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  name: string;
+}
 
 export interface CreateUserInput {
   username: string;
@@ -34,21 +44,37 @@ export interface CreateUserInput {
   title?: string;
   disciplines?: string[];
   requestedBy: RequestedBy;
-  externalRef?: string;
+  /** `nbworkshop:<employee id>`. kjx-auth replays the same account for the same ref instead of creating another. */
+  externalRef: string;
 }
 
 export interface CreatedUser {
-  user: { id: string; username: string; name: string };
+  user: AuthUser;
   roles: Record<string, string>;
   skippedRoles: Record<string, unknown>;
   tempPassword: string;
+  /** The account existed for this externalRef already; the password is a new one. */
+  replayed: boolean;
 }
 
-/** Either the user id or the username identifies the account. */
-export type AccountRef = { userId: string; username?: never } | { username: string; userId?: never };
+/**
+ * account_in_use (first sign-in done) and account_disabled come with the account kjx-auth created earlier for this
+ * externalRef.
+ */
+export type CreateUserResult = { ok: true; value: CreatedUser } | { ok: false; error: AccountErrorCode; existingUser?: AuthUser };
 
-export type DisableInput = AccountRef & { reason?: string; effectiveDate?: string; requestedBy: RequestedBy; externalRef?: string };
-export type WithdrawInput = AccountRef & { requestedBy: RequestedBy; externalRef?: string };
+export interface DisableInput {
+  userId: string;
+  reason?: string;
+  effectiveDate?: string;
+  requestedBy: RequestedBy;
+  externalRef?: string;
+}
+export interface WithdrawInput {
+  userId: string;
+  requestedBy: RequestedBy;
+  externalRef?: string;
+}
 
 export interface DisableRequest {
   id: string;
@@ -59,14 +85,16 @@ export interface DisableRequest {
 }
 
 export interface KjxAccounts {
-  /** Never retried: a retry after a lost response could create a second account. */
-  createUser(input: CreateUserInput): Promise<AccountResult<CreatedUser>>;
+  /** Never retried here: a retry is the caller's choice, and kjx-auth replays it for the same externalRef. */
+  createUser(input: CreateUserInput): Promise<CreateUserResult>;
   /** Idempotent on the auth side. */
   requestDisable(input: DisableInput): Promise<AccountResult<{ request: DisableRequest | null; alreadyDisabled: boolean }>>;
-  withdrawDisable(input: WithdrawInput): Promise<AccountResult<{ withdrawn: boolean }>>;
+  /** `userActive: false`: the account is disabled in Auth (an admin has to re-enable it). */
+  withdrawDisable(input: WithdrawInput): Promise<AccountResult<{ withdrawn: boolean; userActive: boolean }>>;
 }
 
-export const KJX_TIMEOUT_MS = 5000;
+/** Overall time for one call, token request included. */
+export const KJX_BUDGET_MS = 8000;
 
 const KNOWN: ReadonlySet<string> = new Set<AccountErrorCode>([
   'invalid_username',
@@ -75,52 +103,95 @@ const KNOWN: ReadonlySet<string> = new Set<AccountErrorCode>([
   'insufficient_scope',
   'username_taken',
   'user_not_found',
+  'account_in_use',
+  'account_disabled',
   'rate_limited',
 ]);
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
+const userOf = (value: unknown): AuthUser | null => {
+  const u = isObject(value) ? value : {};
+  return str(u.id) && str(u.username) ? { id: str(u.id), username: str(u.username), name: str(u.name) } : null;
+};
 
-/** Wraps fetch with a 5 s timeout and no redirects (a redirect would carry the token or the secret elsewhere). */
-function guardedFetch(base: typeof fetch): typeof fetch {
-  return (input, init = {}) => base(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(KJX_TIMEOUT_MS) });
-}
+export function createKjxAccounts(config: KjxServiceConfig, deps: { fetch?: typeof fetch; budgetMs?: number; now?: () => number } = {}): KjxAccounts {
+  const baseFetch = deps.fetch ?? fetch;
+  const budgetMs = deps.budgetMs ?? KJX_BUDGET_MS;
+  const now = deps.now ?? (() => Date.now());
+  /** No redirects: a redirect would carry the token or the secret elsewhere. */
+  const doFetch = (url: string, init: RequestInit, signal: AbortSignal) => baseFetch(url, { ...init, redirect: 'error', signal });
 
-export function createKjxAccounts(config: KjxServiceConfig, deps: { fetch?: typeof fetch } = {}): KjxAccounts {
-  const doFetch = guardedFetch(deps.fetch ?? fetch);
-  const newTokens = () =>
-    createKjxServiceTokenClient({ tokenUrl: config.tokenUrl, clientId: config.clientId, clientSecret: config.clientSecret, audience: 'kjx-auth', fetch: doFetch });
-  let tokens = newTokens();
-  /** The vendored client has no "forget": a fresh client drops the cached token. */
+  let cached: { token: string; until: number } | null = null;
   const invalidate = () => {
-    tokens = newTokens();
+    cached = null;
   };
 
-  /** status 0: no answer (network error, timeout, redirect, token endpoint failed). */
+  async function getToken(signal: AbortSignal): Promise<string> {
+    if (cached && now() < cached.until) return cached.token;
+    const res = await doFetch(
+      config.tokenUrl,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({ grant_type: 'client_credentials', client_id: config.clientId, client_secret: config.clientSecret, audience: 'kjx-auth' }).toString(),
+      },
+      signal,
+    );
+    if (!res.ok) throw Error('token request failed');
+    const body = (await res.json()) as unknown;
+    const token = isObject(body) ? str(body.access_token) : '';
+    if (!token) throw Error('token request failed');
+    const expiresIn = isObject(body) && typeof body.expires_in === 'number' && Number.isFinite(body.expires_in) ? body.expires_in : 0;
+    cached = { token, until: now() + Math.max(0, expiresIn - 60) * 1000 };
+    return token;
+  }
+
+  /** status 0: no answer (network error, deadline passed, redirect, token endpoint failed). */
   type Raw = { status: number; body: unknown };
 
-  async function post(path: string, body: unknown): Promise<Raw> {
-    let token: string;
+  async function post(path: string, body: unknown, signal: AbortSignal): Promise<Raw> {
     try {
-      token = await tokens.getToken();
-    } catch {
-      return { status: 0, body: null };
-    }
-    try {
-      const res = await doFetch(config.serviceUrl + path, {
-        method: 'POST',
-        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const token = await getToken(signal);
+      const res = await doFetch(
+        config.serviceUrl + path,
+        {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify(body),
+        },
+        signal,
+      );
       let parsed: unknown = null;
       try {
         parsed = await res.json();
       } catch {
+        if (signal.aborted) return { status: 0, body: null };
         parsed = null;
       }
       return { status: res.status, body: parsed };
     } catch {
       return { status: 0, body: null };
+    }
+  }
+
+  /**
+   * Runs `work` under one deadline. The deadline also settles the call by itself, so a fetch that ignores the abort
+   * signal cannot hold it either.
+   */
+  async function withDeadline(work: (signal: AbortSignal) => Promise<Raw>): Promise<Raw> {
+    const ctrl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<Raw>((resolve) => {
+      timer = setTimeout(() => {
+        ctrl.abort();
+        resolve({ status: 0, body: null });
+      }, budgetMs);
+    });
+    try {
+      return await Promise.race([work(ctrl.signal), expired]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -135,46 +206,59 @@ export function createKjxAccounts(config: KjxServiceConfig, deps: { fetch?: type
     return 'unavailable';
   };
 
-  /** For idempotent calls: on 401 the cached token is dropped and the call made once more with a new one. */
-  async function postIdempotent(path: string, body: unknown): Promise<Raw> {
-    const first = await post(path, body);
-    if (first.status !== 401) return first;
-    invalidate();
-    return post(path, body);
-  }
-
-  const refOf = (input: AccountRef) => (input.userId ? { userId: input.userId } : { username: input.username });
+  /** For idempotent calls: on 401 the cached token is dropped and the call made once more, within the same deadline. */
+  const postIdempotent = (path: string, body: unknown): Promise<Raw> =>
+    withDeadline(async (signal) => {
+      const first = await post(path, body, signal);
+      if (first.status !== 401) return first;
+      invalidate();
+      return post(path, body, signal);
+    });
 
   return {
     async createUser(input) {
-      const raw = await post('/api/service/users', {
-        username: input.username,
-        displayName: input.displayName,
-        ...(input.title ? { title: input.title } : {}),
-        ...(input.disciplines?.length ? { disciplines: input.disciplines } : {}),
-        requestedBy: input.requestedBy,
-        ...(input.externalRef ? { externalRef: input.externalRef } : {}),
-      });
+      const raw = await withDeadline((signal) =>
+        post(
+          '/api/service/users',
+          {
+            username: input.username,
+            displayName: input.displayName,
+            ...(input.title ? { title: input.title } : {}),
+            ...(input.disciplines?.length ? { disciplines: input.disciplines } : {}),
+            requestedBy: input.requestedBy,
+            externalRef: input.externalRef,
+          },
+          signal,
+        ),
+      );
       if (raw.status === 401) invalidate();
-      if (raw.status !== 201) return { ok: false, error: errorOf(raw) };
+      if (raw.status !== 201 && raw.status !== 200) {
+        const error = errorOf(raw);
+        if (raw.status === 409 && (error === 'account_in_use' || error === 'account_disabled')) {
+          const existingUser = userOf(isObject(raw.body) ? raw.body.user : null);
+          return existingUser ? { ok: false, error, existingUser } : { ok: false, error };
+        }
+        return { ok: false, error };
+      }
       const b = isObject(raw.body) ? raw.body : {};
-      const user = isObject(b.user) ? b.user : {};
-      if (!str(user.id) || !str(user.username) || !str(b.tempPassword)) return { ok: false, error: 'unavailable' };
+      const user = userOf(b.user);
+      if (!user || !str(b.tempPassword)) return { ok: false, error: 'unavailable' };
       const roles = isObject(b.roles) ? Object.fromEntries(Object.entries(b.roles).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
       return {
         ok: true,
         value: {
-          user: { id: str(user.id), username: str(user.username), name: str(user.name) },
+          user,
           roles,
           skippedRoles: isObject(b.skippedRoles) ? b.skippedRoles : {},
           tempPassword: str(b.tempPassword),
+          replayed: b.replayed === true,
         },
       };
     },
 
     async requestDisable(input) {
       const raw = await postIdempotent('/api/service/disable-requests', {
-        ...refOf(input),
+        userId: input.userId,
         ...(input.reason ? { reason: input.reason } : {}),
         ...(input.effectiveDate ? { effectiveDate: input.effectiveDate } : {}),
         requestedBy: input.requestedBy,
@@ -196,14 +280,15 @@ export function createKjxAccounts(config: KjxServiceConfig, deps: { fetch?: type
 
     async withdrawDisable(input) {
       const raw = await postIdempotent('/api/service/disable-requests/withdraw', {
-        ...refOf(input),
+        userId: input.userId,
         requestedBy: input.requestedBy,
         ...(input.externalRef ? { externalRef: input.externalRef } : {}),
       });
       if (raw.status !== 200) return { ok: false, error: errorOf(raw) };
       const b = isObject(raw.body) ? raw.body : {};
       if (typeof b.withdrawn !== 'boolean') return { ok: false, error: 'unavailable' };
-      return { ok: true, value: { withdrawn: b.withdrawn } };
+      // Only an explicit false means disabled; an older auth service without the field is treated as active.
+      return { ok: true, value: { withdrawn: b.withdrawn, userActive: b.userActive !== false } };
     },
   };
 }

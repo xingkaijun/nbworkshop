@@ -2,13 +2,17 @@
 // after a save touched an account, and the account block in the employee drawer.
 import { useEffect, useRef } from 'react'
 import { KeyRound } from 'lucide-react'
-import { usernameFromEmail, type AccountDisableOutcome, type AccountProvision, type EmployeeAccount } from '@nbw/shared'
+import { DEFAULT_ACCOUNT_EMAIL_DOMAINS, usernameFromEmail, type AccountDisableOutcome, type AccountProvision, type EmployeeAccount } from '@nbw/shared'
 import { CopyButton } from '../../components/CopyButton'
 import type { AccountNotice } from '../hr-data'
 
 /** Why kjx-auth did not do it, in words for the member who asked. */
-export function accountErrorText(error: string, username: string): string {
+export function accountErrorText(error: string, username: string, domains: readonly string[] = DEFAULT_ACCOUNT_EMAIL_DOMAINS): string {
   switch (error) {
+    case 'email_domain_not_allowed':
+      return `Sign-in accounts are only created for company emails (${domains.map((d) => '@' + d).join(', ')}). Correct the email, then create the account.`
+    case 'provision_in_progress':
+      return 'A sign-in account is already being created for this employee. Wait a moment, then reload the page.'
     case 'username_taken':
       return `The username ${username || 'from this email'} is already taken in Auth. Ask an admin to check whether it belongs to this person.`
     case 'invalid_username':
@@ -28,16 +32,20 @@ export function accountErrorText(error: string, username: string): string {
 }
 
 const DISABLED_TEXT = 'Sign-in accounts are not connected on this server.'
+export const NOT_LINKED_TEXT = 'No linked sign-in account. Ask an admin to check Auth manually.'
+export const ACCOUNT_DISABLED_TEXT = "This person's sign-in account is disabled in Auth. Ask an admin to re-enable it."
 
 interface DialogProps {
   fullName: string
   username: string
   tempPassword: string
+  /** false: the account exists but the link was not saved; creating the account again saves it. */
+  linkSaved?: boolean
   onClose: () => void
 }
 
 /** Shown once, right after the account was created. The password is in this component's props only. */
-export function TempPasswordDialog({ fullName, username, tempPassword, onClose }: DialogProps) {
+export function TempPasswordDialog({ fullName, username, tempPassword, linkSaved = true, onClose }: DialogProps) {
   const done = useRef<HTMLButtonElement>(null)
   useEffect(() => done.current?.focus({ preventScroll: true }), [])
   return (
@@ -70,6 +78,12 @@ export function TempPasswordDialog({ fullName, username, tempPassword, onClose }
             Shown only once. Tell the new colleague in person; they must change it at first sign-in. The account has NBINS inspector access; other
             access is granted by an admin or project manager.
           </p>
+          {!linkSaved && (
+            <p role="alert" className="alertBanner warning" style={{ marginTop: 10 }}>
+              The account was created, but NB Workbench could not save the link to this profile. Retry to save the link: click Create sign-in account
+              again in a minute. That issues a new temporary password, and this one stops working.
+            </p>
+          )}
         </div>
         <div className="modalActions">
           <button ref={done} type="button" className="nbins-button" onClick={onClose}>
@@ -81,15 +95,37 @@ export function TempPasswordDialog({ fullName, username, tempPassword, onClose }
   )
 }
 
-const provisionText = (result: Exclude<AccountProvision, { status: 'created' }>, fullName: string, email: string) =>
-  result.status === 'disabled'
-    ? `${DISABLED_TEXT} Ask an admin to create a sign-in account for ${fullName} in Auth.`
-    : `The profile was saved, but no sign-in account was created for ${fullName}. ${accountErrorText(result.error, usernameFromEmail(email))}`
+const provisionText = (result: Exclude<AccountProvision, { status: 'created' }>, fullName: string, email: string, domains: readonly string[]): string => {
+  switch (result.status) {
+    case 'disabled':
+      return `${DISABLED_TEXT} Ask an admin to create a sign-in account for ${fullName} in Auth.`
+    case 'skipped':
+      return `No sign-in account was created for ${fullName}: only active employees get one.`
+    case 'linked_existing':
+      return (
+        `${fullName} already has the sign-in account ${result.username}, created earlier from NB Workbench. It is now linked; no new password was issued.` +
+        (result.accountDisabled ? ` The account is disabled in Auth. Ask an admin to re-enable it.` : '') +
+        (result.linkSaved ? '' : ' The link could not be saved: retry to save the link.')
+      )
+    case 'failed':
+      return `The profile was saved, but no sign-in account was created for ${fullName}. ${accountErrorText(result.error, usernameFromEmail(email, domains), domains)}`
+  }
+}
 
 const disableText = (result: AccountDisableOutcome, fullName: string): string => {
   if (result.status === 'disabled') return `${DISABLED_TEXT} Ask an admin to disable ${fullName}'s sign-in account in Auth.`
+  if (result.status === 'not_linked') return NOT_LINKED_TEXT
   const who = result.username || fullName
+  if (result.action === 'delete') {
+    if (result.status === 'failed')
+      return `The record of ${fullName} was deleted, but Auth could not be asked to disable the sign-in account ${result.username}. Disable ${result.username} in Auth manually.`
+    return result.status === 'requested'
+      ? `The record of ${fullName} was deleted. Admins were asked to disable the sign-in account ${result.username}.`
+      : `The record of ${fullName} was deleted. The sign-in account ${result.username} is already disabled.`
+  }
   switch (result.status) {
+    case 'account_disabled':
+      return ACCOUNT_DISABLED_TEXT
     case 'requested':
       return `Admins were asked to disable ${who}'s sign-in account.`
     case 'already_disabled':
@@ -104,12 +140,32 @@ const disableText = (result: AccountDisableOutcome, fullName: string): string =>
 }
 
 /** Above the page after a save touched an account. Never blocks anything; Retry where retrying makes sense. */
-export function AccountNoticeBanner({ notice, busy, onRetry, onDismiss }: { notice: AccountNotice; busy: boolean; onRetry: () => void; onDismiss: () => void }) {
-  const failed = notice.result.status === 'failed'
-  const ok = notice.kind === 'disable' && !failed && notice.result.status !== 'disabled'
-  const text = notice.kind === 'provision' ? provisionText(notice.result, notice.fullName, notice.email) : disableText(notice.result, notice.fullName)
-  // A failed create is retried from the drawer ("Create sign-in account"); a failed disable request from here.
-  const canRetry = notice.kind === 'disable' && failed
+export function AccountNoticeBanner({
+  notice,
+  busy,
+  domains = DEFAULT_ACCOUNT_EMAIL_DOMAINS,
+  onRetry,
+  onDismiss,
+}: {
+  notice: AccountNotice
+  busy: boolean
+  /** Company email domains that get an account (from the session). */
+  domains?: readonly string[]
+  onRetry: () => void
+  onDismiss: () => void
+}) {
+  const status = notice.result.status
+  // Needs someone to act: a failure, or an account an admin has to look at in Auth.
+  const failed =
+    status === 'failed' ||
+    status === 'not_linked' ||
+    status === 'account_disabled' ||
+    (notice.kind === 'provision' && notice.result.status === 'linked_existing' && (notice.result.accountDisabled || !notice.result.linkSaved))
+  const ok = notice.kind === 'disable' && !failed && status !== 'disabled'
+  const text = notice.kind === 'provision' ? provisionText(notice.result, notice.fullName, notice.email, domains) : disableText(notice.result, notice.fullName)
+  // A failed create is retried from the drawer ("Create sign-in account"); a failed disable request from here
+  // (not for a deleted record: there is nothing left to retry from).
+  const canRetry = notice.kind === 'disable' && status === 'failed' && notice.result.action !== 'delete'
   return (
     <p role={failed ? 'alert' : 'status'} className={`alertBanner ${ok ? 'success' : failed ? 'warning' : 'info'} print-hidden`} style={{ margin: 12 }}>
       <span>{text}</span>
@@ -131,6 +187,8 @@ const DISABLE_LABEL: Record<EmployeeAccount['disableStatus'], string> = {
   already_disabled: 'Disabled',
   failed: 'Request to admins failed',
   withdrawn: 'Disable request withdrawn',
+  not_linked: 'No linked account: check Auth manually',
+  account_disabled: 'Disabled in Auth: ask an admin to re-enable',
 }
 
 /** The account block in the drawer: linked username and disable request, or a button to create the account. */
@@ -168,7 +226,7 @@ export function AccountSection({
       )}
       {status && (
         <p style={{ margin: '6px 0 0' }}>
-          <span className={`hr-tag ${status === 'failed' ? 'warn' : status === 'withdrawn' ? '' : 'bad'}`}>{DISABLE_LABEL[status]}</span>
+          <span className={`hr-tag ${status === 'failed' || status === 'not_linked' ? 'warn' : status === 'withdrawn' ? '' : 'bad'}`}>{DISABLE_LABEL[status]}</span>
           {status === 'failed' && !readOnly && (
             <button type="button" className="textAction" style={{ marginLeft: 8 }} onClick={onRetry} disabled={busy}>
               Retry

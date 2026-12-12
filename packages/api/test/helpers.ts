@@ -22,7 +22,7 @@ export interface Harness {
   close: () => Promise<void>;
 }
 
-export async function startHarness(deps: Pick<AppDeps, 'accounts'> = {}): Promise<Harness> {
+export async function startHarness({ env = {}, ...deps }: Pick<AppDeps, 'accounts'> & { env?: Record<string, string> } = {}): Promise<Harness> {
   const root = mkdtempSync(join(tmpdir(), 'nbw-test-'));
   const dist = join(root, 'dist');
   mkdirSync(dist);
@@ -41,6 +41,7 @@ export async function startHarness(deps: Pick<AppDeps, 'accounts'> = {}): Promis
     KJX_JWKS_URL: keyBase + '/keys',
     NBW_DATA_DIR: join(root, 'private'),
     NBW_DIST_DIR: dist,
+    ...env,
   });
   // No kjx-auth service client unless the test brings a fake one.
   const app = createApp(config, { accounts: null, ...deps });
