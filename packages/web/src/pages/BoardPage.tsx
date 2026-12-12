@@ -5,6 +5,7 @@ import { AssignmentEditor } from '../board/components/AssignmentEditor'
 import { ConflictPanel } from '../board/components/ConflictPanel'
 import { PeoplePage } from '../board/pages/PeoplePage'
 import { PeopleTimelinePage } from '../board/pages/PeopleTimelinePage'
+import { GanttPrintPage } from '../board/pages/GanttPrintPage'
 import { SchedulePage } from '../board/pages/SchedulePage'
 import { useApp } from '../board/state/AppContext'
 import { ScrubProvider } from '../board/state/ScrubContext'
@@ -23,9 +24,9 @@ type AssignmentEditorState =
   | { kind: 'create'; personId: string; projectId: string }
   | null
 
-const PAGES: AppPage[] = ['schedule', 'people-timeline', 'people']
+const PAGES: AppPage[] = ['schedule', 'people-timeline', 'people', 'print']
 
-/** The resource board: who is on which ship, and when. Routes: /board/schedule, /board/people-timeline, /board/people. */
+/** The resource board: who is on which ship, and when. Routes: /board/schedule, /board/people-timeline, /board/people, /board/print. */
 export default function BoardPage() {
   const { page } = useParams()
   const navigateTo = useNavigate()
@@ -101,6 +102,7 @@ function Board({ page, onNavigate }: { page: AppPage; onNavigate: (page: AppPage
           />
         )}
         {page === 'people' && <PeoplePage conflicts={activeConflicts} />}
+        {page === 'print' && <GanttPrintPage />}
 
         {assignmentEditor?.kind === 'edit' && (
           <AssignmentEditor assignment={assignmentEditor.assignment} onClose={closeAssignmentEditor} />

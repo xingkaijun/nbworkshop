@@ -29,7 +29,7 @@ export interface AssignmentConflict {
   overlapEnd: ISODate
 }
 
-export type AppPage = 'schedule' | 'people-timeline' | 'people'
+export type AppPage = 'schedule' | 'people-timeline' | 'people' | 'print'
 export type TimelineZoom = 'compact' | 'standard' | 'detail'
 
 export interface TimelineRange {

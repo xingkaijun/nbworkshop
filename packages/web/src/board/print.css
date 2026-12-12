@@ -1,0 +1,165 @@
+/* Print gantt page (/board/print): settings panel, on-screen preview, and the landscape print sheet. */
+
+/* ---------------------------------------------------------------- settings */
+.nbw .gp-controls { display: grid; grid-template-columns: minmax(280px, 340px) 1fr; gap: 12px; margin-top: 4px; }
+.nbw .gp-control-block { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--pr-line, #d7e0e5); border-radius: var(--pr-r, 14px); background: #fff; box-shadow: var(--pr-sh-1, none); }
+.nbw .gp-control-block h2 { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font: 500 9.5px var(--pr-mono, monospace); letter-spacing: .14em; text-transform: uppercase; color: var(--pr-muted, #7e8c95); }
+.nbw .gp-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nbw .gp-dates label, .nbw .gp-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--pr-ink-2, #52616b); }
+.nbw .gp-dates input, .nbw .gp-field input { height: 34px; padding: 0 10px; border: 1px solid var(--pr-line-2, #c9d5db); border-radius: 10px; font-size: 12.5px; color: var(--pr-ink, #172128); background: #fff; }
+.nbw .gp-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.nbw .gp-presets button { height: 28px; padding: 0 11px; border: 1px solid var(--pr-line-2, #c9d5db); border-radius: 999px; background: #fff; color: var(--pr-ink, #172128); font-size: 11.5px; cursor: pointer; transition: background-color .2s, border-color .2s, color .2s; }
+.nbw .gp-presets button:hover { border-color: var(--pr-accent, #0f766e); color: var(--pr-accent-ink, #0b5e57); }
+.nbw .gp-presets button.is-active { background: var(--pr-ink, #172128); border-color: transparent; color: #fff; }
+.nbw .gp-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--pr-ink, #172128); cursor: pointer; }
+.nbw .gp-check input, .nbw .gp-project input, .nbw .gp-ship input { margin: 0; accent-color: var(--pr-accent, #0f766e); }
+.nbw .gp-error { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--pr-bad, #ae3a33); font-size: 11.5px; }
+.nbw .gp-print-button { justify-content: center; margin-top: 4px; }
+.nbw .gp-print-button:disabled { opacity: .5; cursor: not-allowed; }
+.nbw .gp-hint { color: var(--pr-muted, #7e8c95); font-size: 10.5px; line-height: 1.45; }
+
+.nbw .gp-selection { min-width: 0; }
+.nbw .gp-selection-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.nbw .gp-selection-head h2 { margin: 0; }
+.nbw .gp-project-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow: auto; padding-right: 4px; }
+.nbw .gp-project { padding: 8px 10px; border: 1px solid var(--pr-line, #d7e0e5); border-radius: 12px; background: #fbfcfc; }
+.nbw .gp-project.is-off { background: #fff; opacity: .7; }
+.nbw .gp-project-name { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.nbw .gp-project-name i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.nbw .gp-project-name strong { font-size: 13px; font-weight: 600; color: var(--pr-ink, #172128); }
+.nbw .gp-project-name small { margin-left: auto; font: 10px var(--pr-mono, monospace); color: var(--pr-muted, #7e8c95); }
+.nbw .gp-ship-list { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0 0 18px; }
+.nbw .gp-ship { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 1px solid var(--pr-line-2, #c9d5db); border-radius: 999px; background: #fff; font: 600 10.5px var(--pr-mono, monospace); color: var(--pr-ink, #172128); cursor: pointer; }
+.nbw .gp-ship.is-outside { color: var(--pr-muted, #7e8c95); border-style: dashed; font-weight: 400; }
+
+/* ---------------------------------------------------------------- preview frame */
+.nbw .gp-preview-frame { margin-top: 12px; padding: 18px; overflow: auto; border-radius: var(--pr-r, 14px); background: #e3e8ea; }
+
+/* ---------------------------------------------------------------- the sheet (shared by screen and print) */
+.gantt-print-sheet {
+  --gp-ink: #14232b;
+  --gp-muted: #6b7c85;
+  --gp-line: #d5dde1;
+  --gp-line-strong: #9aabb4;
+  --gp-week: #f2f5f6;
+  --gp-today: #d9443d;
+  box-sizing: border-box;
+  width: calc(var(--sheet-width) + 20mm);
+  margin: 0 auto;
+  padding: 10mm;
+  background: #fff;
+  box-shadow: 0 10px 30px -12px rgba(15, 35, 48, .35);
+  color: var(--gp-ink);
+  font-family: "Inter Variable", "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+@media screen { .gantt-print-sheet { zoom: var(--preview-zoom, 1); } }
+.gantt-print-sheet *, .gantt-print-sheet *::before, .gantt-print-sheet *::after { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+.gp-sheet-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8mm; padding-bottom: 3mm; margin-bottom: 3mm; border-bottom: .5mm solid var(--gp-ink); }
+.gp-sheet-head h1 { margin: 0; font: 600 16pt/1.1 "Source Serif 4 Variable", Georgia, serif; letter-spacing: -.01em; }
+.gp-sheet-head p { margin: 1.2mm 0 0; font-size: 8.5pt; color: var(--gp-muted); }
+.gp-sheet-head dl { display: flex; gap: 6mm; margin: 0; }
+.gp-sheet-head dl div { display: flex; flex-direction: column; align-items: flex-end; }
+.gp-sheet-head dt { font-size: 6pt; letter-spacing: .14em; text-transform: uppercase; color: var(--gp-muted); }
+.gp-sheet-head dd { margin: .5mm 0 0; font: 600 11pt/1 "JetBrains Mono Variable", Consolas, monospace; }
+
+.gp-table { width: 100%; table-layout: fixed; border-collapse: collapse; border: .25mm solid var(--gp-line-strong); }
+.gp-table th, .gp-table td { padding: 0; border-bottom: .2mm solid var(--gp-line); vertical-align: middle; }
+.gp-table tbody th { padding: 0 2mm; border-right: .25mm solid var(--gp-line-strong); text-align: left; font-weight: 400; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gp-table tr { break-inside: avoid; page-break-inside: avoid; }
+
+/* axis */
+.gp-table thead th { background: #fff; border-bottom: .25mm solid var(--gp-line-strong); }
+.gp-corner { padding: 0 2mm !important; border-right: .25mm solid var(--gp-line-strong); text-align: left; vertical-align: bottom !important; }
+.gp-corner span { display: block; padding-bottom: 1.4mm; font-size: 6pt; letter-spacing: .12em; text-transform: uppercase; color: var(--gp-muted); font-weight: 500; }
+.gp-axis { position: relative; height: 6mm; overflow: hidden; }
+.gp-axis > span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 1mm; border-left: .2mm solid var(--gp-line-strong); white-space: nowrap; overflow: hidden; }
+.gp-axis-months .gp-axis { height: 6.5mm; background: var(--gp-ink); }
+.gp-axis-months .gp-axis > span { color: #fff; font-size: 7.5pt; font-weight: 600; letter-spacing: .04em; border-left-color: rgba(255, 255, 255, .35); }
+.gp-axis-months .gp-axis > span:first-child { border-left: 0; }
+.gp-axis-weeks .gp-axis > span { border-left-color: var(--gp-line); flex-direction: column; gap: 0; line-height: 1.05; }
+.gp-axis-weeks .gp-axis > span.is-odd { background: var(--gp-week); }
+.gp-axis-weeks .gp-axis b { font: 600 6pt "JetBrains Mono Variable", Consolas, monospace; color: var(--gp-ink); }
+.gp-axis-weeks .gp-axis small { font: 4.8pt "JetBrains Mono Variable", Consolas, monospace; color: var(--gp-muted); }
+.gp-today-flag { position: absolute; bottom: 0; transform: translateX(-50%); padding: 0 .8mm; border-radius: .6mm .6mm 0 0; background: var(--gp-today); color: #fff; font: normal 600 4.8pt/1.5 Arial, sans-serif; letter-spacing: .04em; text-transform: uppercase; }
+
+/* rows */
+.gp-track { position: relative; overflow: hidden; }
+.gp-project-row .gp-track { height: 7mm; }
+.gp-ship-row .gp-track { height: 8.5mm; }
+.gp-person-row .gp-track { height: 5.2mm; }
+
+.gp-week-grid { position: absolute; inset: 0; }
+.gp-week-grid > span { position: absolute; top: 0; bottom: 0; }
+.gp-week-grid > span.is-odd { background: var(--gp-week); }
+.gp-week-grid > span.is-monday { border-left: .15mm solid var(--gp-line); }
+.gp-week-grid > span.is-month { border-left: .25mm solid var(--gp-line-strong); }
+.gp-week-grid > span:first-child { border-left: 0; }
+.gp-month-line { position: absolute; top: 0; bottom: 0; border-left: .25mm solid var(--gp-line-strong); }
+.gp-today-line { position: absolute; top: 0; bottom: 0; z-index: 4; border-left: .35mm solid var(--gp-today); }
+
+.gp-project-row th, .gp-project-row td { border-top: .35mm solid var(--gp-ink); background: color-mix(in srgb, var(--project-color) 7%, #fff); }
+.gp-project-row .gp-label { display: flex; align-items: center; gap: 1.6mm; height: 7mm; min-width: 0; }
+.gp-project-row .gp-label i { width: 1.2mm; height: 4.4mm; border-radius: .6mm; background: var(--project-color); flex: none; }
+.gp-project-row .gp-label strong { font-size: 8.5pt; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.gp-project-row .gp-label small { margin-left: auto; font-size: 5.8pt; color: var(--gp-muted); }
+.gp-project-span { position: absolute; top: 50%; z-index: 2; height: 1.2mm; transform: translateY(-50%); border-radius: .6mm; background: color-mix(in srgb, var(--project-color) 55%, #fff); }
+
+.gp-table .gp-ship-row th, .gp-table .gp-person-row th { padding-left: 4.4mm; }
+.gp-ship-row .gp-label { display: flex; flex-direction: column; justify-content: center; height: 8.5mm; min-width: 0; }
+.gp-ship-row .gp-label strong { font: 700 7.6pt/1.15 "JetBrains Mono Variable", Consolas, monospace; letter-spacing: .02em; }
+.gp-ship-row .gp-label small { font: 5.4pt/1.2 "JetBrains Mono Variable", Consolas, monospace; color: var(--gp-muted); }
+.gp-ship-bar { position: absolute; top: 3.3mm; height: 4.2mm; z-index: 2; border-radius: 1mm; overflow: hidden; box-shadow: 0 0 0 .15mm color-mix(in srgb, var(--project-color) 70%, #000); }
+.gp-ship-bar.clip-start { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.gp-ship-bar.clip-end { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.gp-ship-bar > span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding-left: 1.2mm; overflow: hidden; white-space: nowrap; font-size: 5.4pt; font-weight: 600; letter-spacing: .03em; }
+.gp-ship-bar .phase-one { background: color-mix(in srgb, var(--project-color) 35%, #fff); color: var(--gp-ink); }
+.gp-ship-bar .phase-two { background: color-mix(in srgb, var(--project-color) 68%, #fff); color: var(--gp-ink); border-left: .2mm solid #fff; }
+.gp-ship-bar .phase-three { background: var(--project-color); color: #fff; border-left: .2mm solid #fff; }
+.gp-milestone { position: absolute; top: 0; bottom: 0; z-index: 3; width: 0; }
+.gp-milestone i { position: absolute; top: 2.7mm; left: -.15mm; height: 5.4mm; border-left: .3mm solid var(--gp-ink); }
+.gp-milestone small { position: absolute; top: .3mm; left: -.4mm; padding: 0 .5mm; border-radius: .4mm; background: rgba(255, 255, 255, .9); font: 600 4.8pt/1.35 "JetBrains Mono Variable", Consolas, monospace; color: var(--gp-ink); white-space: nowrap; }
+.gp-milestone.is-del i { border-left-color: var(--gp-today); }
+.gp-milestone.is-del small { color: var(--gp-today); }
+
+.gp-person-row .gp-label { display: flex; align-items: center; gap: 1.4mm; height: 5.2mm; min-width: 0; white-space: nowrap; }
+.gp-person-row .gp-label span { font-size: 6.6pt; overflow: hidden; text-overflow: ellipsis; }
+.gp-person-row .gp-label small { font-size: 5.2pt; color: var(--gp-muted); overflow: hidden; text-overflow: ellipsis; }
+.gp-assignment { position: absolute; top: .9mm; bottom: .9mm; z-index: 2; display: flex; align-items: center; padding: 0 1.2mm; overflow: hidden; border-radius: 2mm; background: color-mix(in srgb, var(--project-color) 62%, #fff); border: .15mm solid color-mix(in srgb, var(--project-color) 80%, #000); white-space: nowrap; font: 600 5pt "JetBrains Mono Variable", Consolas, monospace; color: var(--gp-ink); }
+.gp-assignment.clip-start { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-style: dashed; }
+.gp-assignment.clip-end { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-style: dashed; }
+
+.gp-empty { margin: 8mm 0; text-align: center; font-size: 9pt; color: var(--gp-muted); }
+
+.gp-sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 6mm; margin-top: 3mm; font-size: 6pt; color: var(--gp-muted); break-inside: avoid; }
+.gp-legend { display: flex; flex-wrap: wrap; gap: 1.5mm 4mm; }
+.gp-legend span { display: inline-flex; align-items: center; gap: 1.2mm; }
+.gp-legend i { display: inline-block; width: 5mm; height: 2.4mm; border-radius: .6mm; background: #8fa1aa; }
+.gp-legend i.phase-one { background: #c9d3d8; }
+.gp-legend i.phase-two { background: #93a6b0; }
+.gp-legend i.phase-three { background: #4d6573; }
+.gp-legend i.person { height: 2mm; border-radius: 1mm; background: #b9c7ce; border: .15mm solid #6d8390; }
+.gp-legend i.today { width: 0; height: 3mm; border-radius: 0; border-left: .35mm solid var(--gp-today); background: none; }
+
+/* ---------------------------------------------------------------- print: only the sheet */
+@media print {
+  body.gantt-print-mode { margin: 0; background: #fff !important; }
+  body.gantt-print-mode .nbw { min-width: 0; }
+  body.gantt-print-mode .nbw-banner,
+  body.gantt-print-mode .nbw-footer,
+  body.gantt-print-mode .board-topbar,
+  body.gantt-print-mode .board-alert,
+  body.gantt-print-mode .toast,
+  body.gantt-print-mode .startup-mask,
+  body.gantt-print-mode .gantt-print-page > .page-heading,
+  body.gantt-print-mode .gp-controls { display: none !important; }
+  body.gantt-print-mode .shell,
+  body.gantt-print-mode .nbw-main,
+  body.gantt-print-mode .app-shell,
+  body.gantt-print-mode .app-main,
+  body.gantt-print-mode .gantt-print-page { display: block; margin: 0 !important; padding: 0 !important; max-width: none !important; min-height: 0 !important; animation: none !important; }
+  body.gantt-print-mode .gp-preview-frame { margin: 0; padding: 0; overflow: visible; background: none; border-radius: 0; }
+  body.gantt-print-mode .gantt-print-sheet { width: 100%; padding: 0; box-shadow: none; }
+}

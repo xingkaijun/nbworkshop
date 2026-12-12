@@ -16,11 +16,11 @@ export const packShipLanes = (ships: Ship[]): Array<{ ship: Ship; lane: number }
   })
 }
 
-const MINI_LANE = 8
-const HEAT_HEIGHT = 18
+const MINI_LANE = 12
+const HEAT_HEIGHT = 22
 
 export const summaryBandHeight = (laneCount: number): number =>
-  Math.max(laneCount, 1) * MINI_LANE + HEAT_HEIGHT + 18
+  Math.max(laneCount, 1) * MINI_LANE + HEAT_HEIGHT + 28
 
 interface ProjectSummaryBandProps {
   project: Project
@@ -72,7 +72,7 @@ export const ProjectSummaryBand = ({ project, ships, assignments, conflictAssign
             key={ship.id}
             className="summary-ship"
             style={{
-              top: 8 + lane * MINI_LANE,
+              top: 12 + lane * MINI_LANE,
               left: dateToX(ship.startDate, range, pxPerDay),
               width: widthForDates(ship.startDate, ship.deliveryDate, pxPerDay),
             }}
@@ -84,7 +84,7 @@ export const ProjectSummaryBand = ({ project, ships, assignments, conflictAssign
           </div>
         ))}
       </div>
-      <div className="summary-heat" style={{ top: 8 + laneCount * MINI_LANE + 4 }}>
+      <div className="summary-heat" style={{ top: 12 + laneCount * MINI_LANE + 4 }}>
         {cells.map(({ month, count, conflicted }) => {
           if (!count && !conflicted) return null
           const tone = heatTone(count)

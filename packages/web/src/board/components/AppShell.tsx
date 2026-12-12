@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   History,
   LoaderCircle,
+  Printer,
   Redo2,
   Undo2,
   Upload,
@@ -34,6 +35,7 @@ const navigation: Array<{ id: AppPage; label: string; icon: typeof CalendarRange
   { id: 'schedule', label: 'Schedule', icon: CalendarRange },
   { id: 'people-timeline', label: 'People timeline', icon: UsersRound },
   { id: 'people', label: 'Roster', icon: UserCog },
+  { id: 'print', label: 'Print gantt', icon: Printer },
 ]
 
 /** Toolbar and frame of the resource board. The page banner and sign-out live in the app's top bar. */

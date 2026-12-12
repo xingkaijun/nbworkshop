@@ -528,7 +528,7 @@ export const SchedulePage = ({
                   {!isCollapsed && (
                     <>
                       {prefs.scheduleShipLayout === 'packed' ? (
-                        <ShipLanes project={project} ships={projectShips} range={range} pxPerDay={pxPerDay} laneHeight={30} />
+                        <ShipLanes project={project} ships={projectShips} range={range} pxPerDay={pxPerDay} laneHeight={38} />
                       ) : projectShips.map((ship) => (
                         <ShipRow
                           key={ship.id}
@@ -686,7 +686,7 @@ const ProjectAssignmentArea = ({
       <TimelineGrid
         range={range}
         pxPerDay={pxPerDay}
-        height={Math.max(laneCount * LANE_HEIGHT + 6, 34)}
+        height={Math.max(laneCount * LANE_HEIGHT + 8, 44)}
         className="project-assignment-timeline"
         ariaLabel={`${project.name} assignment track`}
       >
@@ -712,7 +712,7 @@ const ProjectAssignmentArea = ({
                 range={range}
                 pxPerDay={pxPerDay}
                 conflicted={conflictAssignmentIds.has(assignment.id)}
-                top={lane * LANE_HEIGHT + 3}
+                top={lane * LANE_HEIGHT + 4}
                 onChange={upsertAssignment}
                 onEdit={onEditAssignment}
               />

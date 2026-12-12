@@ -2,7 +2,7 @@
 export const LABEL_WIDTH = 356
 
 // Row height of the people schedule swimlanes
-export const LANE_HEIGHT = 26
+export const LANE_HEIGHT = 32
 
 // Row height of the ship milestone rows
-export const SHIP_ROW_HEIGHT = 44
+export const SHIP_ROW_HEIGHT = 52
