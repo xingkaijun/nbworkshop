@@ -12,7 +12,7 @@ const NAV = [
   { to: '/attendance', label: 'Attendance', icon: CalendarCheck },
   { to: '/hr-calendar', label: 'Holidays', icon: CalendarCog },
   { to: '/yearly', label: 'Yearly', icon: CalendarDays },
-  { to: '/contracts', label: 'Contracts', icon: FileText },
+  { to: '/contracts', label: 'Contracts', icon: FileText, adminOnly: true },
   { to: '/payroll', label: 'Payroll', icon: DollarSign, adminOnly: true },
   { to: '/activity', label: 'Activity', icon: Activity },
 ]

@@ -406,6 +406,7 @@ const until = async (fn, timeout = 12000) => {
   check('member can edit other fields', await until(async () => JSON.parse((await api(tokens.member, '/api/employees/E1')).text).employee.phone === '+65 9999'));
   check('member sees remarks', await page.getByText('Joined from the yard team').isVisible());
   check('no Payroll link for members', (await page.getByRole('link', { name: 'Payroll' }).count()) === 0);
+  check('no Contracts link for members', (await page.getByRole('link', { name: 'Contracts' }).count()) === 0);
   const html = await page.content();
   check('no salary figure or review text in the member page', !html.includes('98765') && !html.includes('98,765') && !html.includes('111222') && !html.includes('secret review text'));
   await page.screenshot({ path: `${shots}/hr-drawer-member.png` });
@@ -414,8 +415,8 @@ const until = async (fn, timeout = 12000) => {
   check('payroll page sends members back to the directory', true);
   check('payroll API refuses members', (await api(tokens.member, '/api/payroll?month=2026-03')).status === 403);
   await page.goto(base + '/contracts');
-  await page.getByLabel('Contract employee').selectOption('E1');
-  check('member gets no salary auto-fill', (await page.getByLabel(/Basic Salary/).inputValue()) === '');
+  await page.waitForURL('**/directory');
+  check('contracts page sends members back to the directory', true);
   await page.goto(base + '/activity');
   await page.getByText('Updated').first().waitFor();
   const activity = await page.locator('.activity-page').innerText();
