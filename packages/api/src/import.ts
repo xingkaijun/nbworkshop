@@ -18,7 +18,8 @@ import {
 import { audit, type Principal } from './audit';
 import { readBoard, writeBoard } from './board';
 import { tx, type Db } from './db';
-import { insertFile, replaceCalendarRows, resumeHref } from './hr';
+import { listEmployees, readAllAdminRecords, readAllMemberRecords } from './employees';
+import { insertFile, readCalendar, replaceCalendarRows, resumeHref } from './hr';
 import { readParticulars, writeParticularsInTx } from './particulars';
 import type { StatusChange } from './employee-accounts';
 
@@ -57,6 +58,36 @@ const CORE_FIELDS = new Set([
   'annualLeaveEntitlement', 'projectId', 'department', 'position', 'status', 'joiningDate', 'resignationDate', 'employmentBreaks', 'resumeUrl',
   ...CHILD_FIELDS.map(([field]) => field),
 ]);
+
+/**
+ * The whole HR dataset in HR2's JSON backup shape (employees with all seven record lists, holidays, make-up days),
+ * like HR2's "Export Data to JSON". `import-hr2 <file> --force` reads it back. Includes salary and evaluations, so
+ * callers must check the admin role. Stored files (résumés, templates) are not included; résumé links keep pointing
+ * at the stored copies, which the database backup (`cli.mjs backup`) carries.
+ */
+export function exportHr2(db: Db, who: Principal): { format: 'nbworkshop-hr2'; exportedAt: string; employees: unknown[]; holidays: unknown[]; workingDays: unknown[] } {
+  const rows = db.prepare('SELECT id, extra FROM employees').all() as Array<{ id: string; extra: string | null }>;
+  const extraById = new Map(rows.map((r) => [r.id, obj(r.extra ? JSON.parse(r.extra) : {})]));
+  const member = readAllMemberRecords(db);
+  const admin = readAllAdminRecords(db);
+  const employees = listEmployees(db).map((e) => {
+    // Server-only metadata (version, updatedAt, updatedBy, account) is left out: HR2 never had it.
+    const { version: _v, updatedAt: _u, updatedBy: _b, account: _a, ...core } = e;
+    const records = { ...member[e.id], ...admin[e.id] };
+    return {
+      ...extraById.get(e.id),
+      ...core,
+      ...Object.fromEntries(CHILD_FIELDS.map(([field, kind]) => [field, records[kind] ?? []])),
+    };
+  });
+  const { holidays, workingDays } = readCalendar(db);
+  audit(db, who, {
+    action: 'export.hr2',
+    entity: 'import',
+    summary: `Exported the HR data as JSON (${employees.length} employees, ${holidays.length} holidays, ${workingDays.length} working days)`,
+  });
+  return { format: 'nbworkshop-hr2', exportedAt: new Date().toISOString(), employees, holidays, workingDays };
+}
 
 export interface Hr2ImportResult {
   employees: number;

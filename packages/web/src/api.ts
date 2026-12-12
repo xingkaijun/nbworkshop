@@ -193,6 +193,11 @@ export const api = {
   async payroll(month: string, signal?: AbortSignal): Promise<PayrollRow[]> {
     return ((await (await request(`/api/payroll?month=${encodeURIComponent(month)}`, { signal })).json()) as { rows: PayrollRow[] }).rows
   },
+  /** Admin only: the whole HR dataset (with salary and evaluations) as HR2-style JSON, readable by `import-hr2 --force`. */
+  async hrExport(): Promise<{ blob: Blob; filename: string }> {
+    const response = await request('/api/hr/export')
+    return { blob: await response.blob(), filename: filenameOf(response, 'nbworkshop-hr.json') }
+  },
   /** The employee's stored files, newest first. */
   async files(employeeId: string, signal?: AbortSignal): Promise<StoredFileWithUrl[]> {
     return ((await (await request(`/api/employees/${encodeURIComponent(employeeId)}/files`, { signal })).json()) as { files: StoredFileWithUrl[] }).files
