@@ -6,6 +6,7 @@
 // Sources, one section per worksheet:
 //   ship      "Hull No. / Ship Name / IMO No."
 //   principal the per-series dimensions sheet (e.g. "VLEC"): column headings exactly as in the sheet
+//   registry, owner  the "Vessel Info" worksheet: identifiers, communications and registered owner of each ship
 //   manager   "Manage&DPA Info": the same for every ship, so it is one fleet-wide record (scope 'fleet').
 //             Office Email and Emergency/24 hr. Tel were read from a small screenshot only.
 // The main "Ship Particulars" worksheet was not legible in the material received; its columns are still to add.
@@ -55,6 +56,37 @@ export const PARTICULAR_SECTIONS: ParticularSection[] = [
       { key: 'grossTonnage', label: 'Gross Tons*', type: 'number' },
       { key: 'dwtSsw', label: 'DWT SSW', type: 'number' },
       { key: 'classSociety', label: 'Classification Society (IACS only)', placeholder: 'e.g. ABS' },
+    ],
+  },
+  {
+    id: 'registry',
+    title: 'Registry & communications',
+    note: 'From the "Vessel Info" worksheet',
+    items: [
+      { key: 'officialNumber', label: 'Official Number' },
+      { key: 'callSign', label: 'Call Sign' },
+      { key: 'mmsi', label: 'MMSI' },
+      { key: 'imn1', label: 'IMN1' },
+      { key: 'imn2', label: 'IMN2' },
+      { key: 'imnMini', label: 'IMN-mini' },
+      { key: 'absId', label: 'ABS ID' },
+      { key: 'shipEmail', label: "Ship's email" },
+      { key: 'satPhone1', label: 'SAT Phone 1' },
+      { key: 'satPhone2', label: 'SAT Phone 2' },
+    ],
+  },
+  {
+    id: 'owner',
+    title: 'Registered owner',
+    note: 'From the "Vessel Info" worksheet',
+    items: [
+      { key: 'ownerName', label: 'Registered Owner' },
+      { key: 'ownerAddress', label: 'Registered Owner Address', type: 'textarea' },
+      { key: 'ownerContactName', label: 'Registered Owning Company contact name' },
+      { key: 'ownerContactTel', label: 'Registered Owning Company contact Tel. Number' },
+      { key: 'ownerContactEmail', label: 'Registered Owning Company contact Email Address' },
+      // Company numbers do not follow the ship IMO check digit, so this is plain text.
+      { key: 'ownerImoNumber', label: 'IMO registered owner identification number' },
     ],
   },
   {
