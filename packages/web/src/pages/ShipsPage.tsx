@@ -1,13 +1,14 @@
-import { ChevronRight, ClipboardPaste, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Check, ChevronRight, ClipboardPaste, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import { isDateOrderValid, isValidIsoDate } from '@nbw/shared'
 import { api } from '../api'
 import { CopyButton } from '../components/CopyButton'
+import { useSession } from '../auth-context'
 import { SaveAlerts, SavePill } from '../board/components/SaveStatus'
 import { useApp } from '../board/state/AppContext'
 import type { Project, Ship } from '../board/types'
-import { formatDate } from '../board/utils/date'
+import { formatDate, todayIso } from '../board/utils/date'
 import { createId } from '../board/utils/id'
 import { buildShipImportPlan, parseShipTable, PROJECT_PALETTE, type ShipImportPlan } from '../board/utils/shipImport'
 
@@ -15,8 +16,20 @@ const MILESTONES = [
   ['startDate', 'Start'],
   ['dockInDate', 'Dock in'],
   ['dockOutDate', 'Dock out'],
+  ['trialDate', 'Trial'],
   ['deliveryDate', 'Delivery'],
 ] as const
+
+/** Fill colours for milestone dates. Used on screen and in the copied table, so both look the same. */
+export const EXPIRED_FILL = '#E5E7EB'
+export const THIS_MONTH_FILL = '#FFF2A8'
+
+/** Grey for a date that has passed, yellow for a date later this month, nothing otherwise. */
+export function dateFill(date: string | undefined, today: string): string | undefined {
+  if (!date) return undefined
+  if (date < today) return EXPIRED_FILL
+  return date.slice(0, 7) === today.slice(0, 7) ? THIS_MONTH_FILL : undefined
+}
 
 function useEscape(onClose: () => void) {
   useEffect(() => {
@@ -95,6 +108,7 @@ function ShipDialog({ ship, projectId, onClose }: { ship?: Ship; projectId?: str
     startDate: ship?.startDate ?? '',
     dockInDate: ship?.dockInDate ?? '',
     dockOutDate: ship?.dockOutDate ?? '',
+    trialDate: ship?.trialDate ?? '',
     deliveryDate: ship?.deliveryDate ?? '',
   })
   const [error, setError] = useState('')
@@ -107,8 +121,9 @@ function ShipDialog({ ship, projectId, onClose }: { ship?: Ship; projectId?: str
     if (data.ships.some((s) => s.id !== ship?.id && s.hullNumber.trim().toLowerCase() === hullNumber.toLowerCase())) {
       return setError('Another ship already has this hull number.')
     }
-    if (!MILESTONES.every(([key]) => isValidIsoDate(dates[key]))) return setError('Enter all four milestone dates.')
-    if (!isDateOrderValid(dates)) return setError('Dates must be in order: start ≤ dock in ≤ dock out ≤ delivery.')
+    if (!MILESTONES.every(([key]) => key === 'trialDate' || isValidIsoDate(dates[key]))) return setError('Enter start, dock in, dock out and delivery dates.')
+    if (dates.trialDate && !isValidIsoDate(dates.trialDate)) return setError('The trial date is not a valid date.')
+    if (!isDateOrderValid(dates)) return setError('Dates must be in order: start ≤ dock in ≤ dock out ≤ trial ≤ delivery.')
     const order = ship?.order ?? (data.ships.length ? Math.max(...data.ships.map((s) => s.order)) + 1 : 0)
     upsertShip({ id: ship?.id ?? createId('ship'), projectId: project, hullNumber, order, ...dates })
     onClose()
@@ -137,7 +152,7 @@ function ShipDialog({ ship, projectId, onClose }: { ship?: Ship; projectId?: str
           </label>
           {MILESTONES.map(([key, label]) => (
             <label className="field" key={key}>
-              <span>{label}</span>
+              <span>{label}{key === 'trialDate' ? ' (optional)' : ''}</span>
               <input type="date" value={dates[key]} onChange={(event) => setDates({ ...dates, [key]: event.target.value })} />
             </label>
           ))}
@@ -157,9 +172,9 @@ function ShipDialog({ ship, projectId, onClose }: { ship?: Ship; projectId?: str
 
 // ---------------------------------------------------------------- paste dialog
 
-const EXAMPLE = `Project\tHull no.\tStart\tDock in\tDock out\tDelivery
-Series A\tH9101\t2027-01-04\t2027-07-01\t2027-10-01\t2028-01-15
-Series B\tH9201\t2027-03-01\t2027-09-01\t2027-12-01\t2028-04-01`
+const EXAMPLE = `Project\tHull no.\tStart\tDock in\tDock out\tDelivery\tTrial
+Series A\tH9101\t2027-01-04\t2027-07-01\t2027-10-01\t2028-01-15\t2027-12-01
+Series B\tH9201\t2027-03-01\t2027-09-01\t2027-12-01\t2028-04-01\t2028-02-15`
 
 function PasteDialog({ onClose }: { onClose: () => void }) {
   const { data, replaceShips } = useApp()
@@ -188,8 +203,8 @@ function PasteDialog({ onClose }: { onClose: () => void }) {
         </header>
         <div className="modal-body form-grid single-column">
           <p className="snapshot-intro">
-            Copy rows from Excel and paste them here. Columns: project, hull no., start, dock in, dock out, delivery
-            (dates as YYYY-MM-DD). A header row is optional. Ships are matched by hull no.; existing ships are updated,
+            Copy rows from Excel and paste them here. Columns: project, hull no., start, dock in, dock out, delivery, trial
+            (dates as YYYY-MM-DD; trial is optional). A header row is optional. Ships are matched by hull no.; existing ships are updated,
             nothing is deleted.
           </p>
           <textarea className="gist-format" rows={8} value={text} onChange={(event) => { setText(event.target.value); setPlan(null) }} placeholder={EXAMPLE} spellCheck={false} />
@@ -231,9 +246,11 @@ const escapeHtml = (value: string) => value.replace(/[&<>"]/g, (c) => ({ '&': '&
  * The milestone table of one project as tab-separated text (pastes into Excel as columns) and as an HTML table
  * (pastes into Word or Outlook as a table). Same columns and date format as on the page.
  */
-export function milestoneTable(project: Project, ships: Ship[], names: Record<string, string>): { text: string; html: string } {
+export function milestoneTable(project: Project, ships: Ship[], names: Record<string, string>, today: string = todayIso()): { text: string; html: string } {
   const header = ['Hull no.', 'Ship name', ...MILESTONES.map(([, label]) => label)]
-  const rows = ships.map((ship) => [ship.hullNumber, names[ship.id] ?? '', ...MILESTONES.map(([key]) => formatDate(ship[key]))])
+  const rows = ships.map((ship) => [ship.hullNumber, names[ship.id] ?? '', ...MILESTONES.map(([key]) => (ship[key] ? formatDate(ship[key]!) : ''))])
+  // One fill per cell (none for the first two columns). Pastes into Word, Outlook and Excel keep the colour.
+  const fills = ships.map((ship) => [undefined, undefined, ...MILESTONES.map(([key]) => dateFill(ship[key], today))])
   // Tabs or line breaks inside a cell would split it into several cells in Excel.
   const cell = (value: string) => value.replace(/[\t\r\n]+/g, ' ')
   const text = [header, ...rows].map((row) => row.map(cell).join('\t')).join('\n')
@@ -242,13 +259,15 @@ export function milestoneTable(project: Project, ships: Ship[], names: Record<st
     `<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px">` +
     `<caption style="text-align:left;font-weight:bold;padding:4px 0">${escapeHtml(project.name)}</caption>` +
     `<tr>${header.map((h) => `<th ${td} align="left">${escapeHtml(h)}</th>`).join('')}</tr>` +
-    rows.map((row) => `<tr>${row.map((v) => `<td ${td}>${escapeHtml(v)}</td>`).join('')}</tr>`).join('') +
+    rows
+      .map((row, r) => `<tr>${row.map((v, c) => { const fill = fills[r][c]; return fill ? `<td bgcolor="${fill}" style="border:1px solid #c9d3d1;padding:4px 8px;background-color:${fill}">${escapeHtml(v)}</td>` : `<td ${td}>${escapeHtml(v)}</td>` }).join('')}</tr>`)
+      .join('') +
     `</table>`
   return { text, html }
 }
 
 /** Ship Name from each ship's particulars sheet. Loaded once per visit; the sheet is edited on its own page. */
-function useShipNames(): Record<string, string> {
+function useShipNames(): [Record<string, string>, Dispatch<SetStateAction<Record<string, string>>>] {
   const [names, setNames] = useState<Record<string, string>>({})
   useEffect(() => {
     const ctrl = new AbortController()
@@ -256,17 +275,100 @@ function useShipNames(): Record<string, string> {
     api.shipNames(ctrl.signal).then(setNames, () => undefined)
     return () => ctrl.abort()
   }, [])
-  return names
+  return [names, setNames]
 }
 
 // ---------------------------------------------------------------- page
+
+/** One ship's row while it is being edited in place: ship name and the five milestones. */
+function ShipEditRow({
+  ship,
+  name,
+  canEditName,
+  setNames,
+  onClose,
+}: {
+  ship: Ship
+  name: string
+  canEditName: boolean
+  setNames: Dispatch<SetStateAction<Record<string, string>>>
+  onClose: () => void
+}) {
+  const { upsertShip } = useApp()
+  const [draftName, setDraftName] = useState(name)
+  const [dates, setDates] = useState({
+    startDate: ship.startDate,
+    dockInDate: ship.dockInDate,
+    dockOutDate: ship.dockOutDate,
+    trialDate: ship.trialDate ?? '',
+    deliveryDate: ship.deliveryDate,
+  })
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEscape(onClose)
+
+  const save = async () => {
+    if (!MILESTONES.every(([key]) => key === 'trialDate' || isValidIsoDate(dates[key]))) return setError('Enter start, dock in, dock out and delivery dates.')
+    if (dates.trialDate && !isValidIsoDate(dates.trialDate)) return setError('The trial date is not a valid date.')
+    if (!isDateOrderValid(dates)) return setError('Dates must be in order: start ≤ dock in ≤ dock out ≤ trial ≤ delivery.')
+    const nextName = draftName.trim()
+    if (canEditName && nextName !== name) {
+      setBusy(true)
+      try {
+        // The name lives in the particulars sheet. Saving sends the whole sheet's custom items back unchanged.
+        const sheet = await api.particulars(ship.id)
+        await api.saveParticulars(ship.id, sheet.version, {
+          values: { shipName: nextName },
+          custom: sheet.custom.map(({ id, label, value }) => ({ id, label, value })),
+        })
+        setNames((names) => {
+          const next = { ...names }
+          if (nextName) next[ship.id] = nextName
+          else delete next[ship.id]
+          return next
+        })
+      } catch {
+        setBusy(false)
+        return setError('Could not save the ship name. Nothing was changed. Try again.')
+      }
+    }
+    upsertShip({ ...ship, ...dates })
+    onClose()
+  }
+
+  return (
+    <tr className="ship-edit-row">
+      <td><Link className="hull-link" to={`/ships/${encodeURIComponent(ship.id)}`}><strong>{ship.hullNumber}</strong></Link></td>
+      <td>
+        {canEditName ? (
+          <input className="ship-edit-input" value={draftName} onChange={(event) => setDraftName(event.target.value)} aria-label={`Ship name of ${ship.hullNumber}`} maxLength={200} autoFocus />
+        ) : (
+          <span className="ship-name-cell">{name || '—'}</span>
+        )}
+      </td>
+      {MILESTONES.map(([key, label]) => (
+        <td key={key}>
+          <input className="ship-edit-input" type="date" value={dates[key]} onChange={(event) => setDates({ ...dates, [key]: event.target.value })} aria-label={`${label} date of ${ship.hullNumber}`} />
+        </td>
+      ))}
+      <td className="ships-row-actions">
+        <button className="mini-action-button" type="button" onClick={() => void save()} disabled={busy} aria-label={`Save ${ship.hullNumber}`}><Check size={12} />Save</button>
+        <button className="mini-action-button" type="button" onClick={onClose} disabled={busy} aria-label={`Cancel editing ${ship.hullNumber}`}><X size={12} />Cancel</button>
+        {error && <div className="form-error" role="alert">{error}</div>}
+      </td>
+    </tr>
+  )
+}
 
 type Dialog = { kind: 'project'; project?: Project } | { kind: 'ship'; ship?: Ship; projectId?: string } | { kind: 'paste' } | null
 
 export default function ShipsPage() {
   const { data, save, deleteProject, deleteShip, canUndo, undo } = useApp()
   const [dialog, setDialog] = useState<Dialog>(null)
-  const shipNames = useShipNames()
+  const session = useSession()
+  const [shipNames, setShipNames] = useShipNames()
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const today = todayIso()
   const projects = useMemo(() => [...data.projects].sort((a, b) => a.order - b.order), [data.projects])
   const shipsOf = (projectId: string) => data.ships.filter((s) => s.projectId === projectId).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.order - b.order)
   // 数据加载中或加载失败时禁用写入操作，避免基于空数据误建项目或导入
@@ -290,7 +392,7 @@ export default function ShipsPage() {
         <div>
           <span className="board-eyebrow">Ship schedule</span>
           <h1>Ships <em>&amp; milestones</em></h1>
-          <p>Projects, hull numbers and the four milestones that drive the board. Click a hull number to open its particulars sheet. Changes are saved automatically and everyone sees them.</p>
+          <p>Projects, hull numbers and the five milestones that drive the board. Use Edit to change a ship name or its dates. Click the underlined hull number for all other details. Changes are saved automatically and everyone sees them.</p>
         </div>
         <div className="ships-actions">
           <SavePill />
@@ -317,7 +419,7 @@ export default function ShipsPage() {
       ) : (
         projects.map((project) => {
           const ships = shipsOf(project.id)
-          const table = ships.length ? milestoneTable(project, ships, shipNames) : null
+          const table = ships.length ? milestoneTable(project, ships, shipNames, today) : null
           return (
             <section className="ships-project" key={project.id} style={{ ['--project-color' as string]: project.color }}>
               <header className="ships-project-head">
@@ -338,13 +440,18 @@ export default function ShipsPage() {
                   <table className="people-table">
                     <thead><tr><th>Hull no.</th><th>Ship name</th>{MILESTONES.map(([, label]) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
                     <tbody>
-                      {ships.map((ship) => (
+                      {ships.map((ship) => editingId === ship.id ? (
+                        <ShipEditRow key={ship.id} ship={ship} name={shipNames[ship.id] ?? ''} canEditName={session.canEditParticulars} setNames={setShipNames} onClose={() => setEditingId(null)} />
+                      ) : (
                         <tr key={ship.id}>
                           <td><Link className="hull-link" to={`/ships/${encodeURIComponent(ship.id)}`} title={`Open ${ship.hullNumber} particulars`}><strong>{ship.hullNumber}</strong><ChevronRight size={13} aria-hidden="true" /></Link></td>
                           <td className={shipNames[ship.id] ? 'ship-name-cell' : 'ship-name-cell is-empty'}>{shipNames[ship.id] ?? '—'}</td>
-                          {MILESTONES.map(([key]) => <td key={key} className="numeric-cell">{formatDate(ship[key])}</td>)}
+                          {MILESTONES.map(([key]) => {
+                            const fill = dateFill(ship[key], today)
+                            return <td key={key} className="numeric-cell" style={fill ? { background: fill } : undefined}>{ship[key] ? formatDate(ship[key]!) : '\u2014'}</td>
+                          })}
                           <td className="ships-row-actions">
-                            <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'ship', ship })} aria-label={`Edit ${ship.hullNumber}`}><Pencil size={12} />Edit</button>
+                            <button className="mini-action-button" type="button" onClick={() => setEditingId(ship.id)} aria-label={`Edit ${ship.hullNumber}`}><Pencil size={12} />Edit</button>
                             <button className="mini-action-button" type="button" onClick={() => removeShip(ship)} aria-label={`Delete ${ship.hullNumber}`}><Trash2 size={12} />Delete</button>
                           </td>
                         </tr>

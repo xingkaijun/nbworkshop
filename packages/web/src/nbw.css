@@ -107,7 +107,9 @@ html, body, #root { min-height: 100%; }
 
 /* ------------------------------------------------------------ hull number links */
 .nbw .hull-link { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; border-radius: 6px; }
-.nbw .hull-link strong { font-family: var(--pr-mono); letter-spacing: .04em; }
+.nbw .hull-link strong { font-family: var(--pr-mono); letter-spacing: .04em; color: var(--pr-accent-ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.nbw .ship-edit-input { width: 100%; min-width: 0; font: inherit; padding: 3px 6px; border: 1px solid var(--pr-line, #c9d3d1); border-radius: 6px; background: #fff; color: inherit; }
+.nbw .ship-edit-row td { vertical-align: top; }
 .nbw .hull-link svg { color: var(--pr-muted); opacity: 0; transform: translateX(-3px); transition: opacity .2s var(--pr-ease), transform .2s var(--pr-ease); }
 .nbw .hull-link:hover strong, .nbw .hull-link:focus-visible strong { color: var(--pr-accent-ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .nbw .hull-link:hover svg, .nbw .hull-link:focus-visible svg { opacity: 1; transform: none; color: var(--pr-accent); }

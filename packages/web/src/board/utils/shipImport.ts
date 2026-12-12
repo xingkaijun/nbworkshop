@@ -10,6 +10,8 @@ export interface ShipRecord {
   dockInDate: string
   dockOutDate: string
   deliveryDate: string
+  /** Optional sea trial date; '' when the column is absent or empty. */
+  trialDate?: string
 }
 
 /** Colours used for projects created by an import. */
@@ -22,8 +24,9 @@ const HEADER_WORDS: Record<keyof ShipRecord, string[]> = {
   dockInDate: ['dockin', 'dockindate', '进坞', '进坞日期'],
   dockOutDate: ['dockout', 'dockoutdate', '出坞', '出坞日期'],
   deliveryDate: ['delivery', 'deliverydate', '交船', '交船日期'],
+  trialDate: ['trial', 'trialdate', 'seatrial', '试航', '试航日期'],
 }
-const COLUMN_ORDER: Array<keyof ShipRecord> = ['project', 'hullNumber', 'startDate', 'dockInDate', 'dockOutDate', 'deliveryDate']
+const COLUMN_ORDER: Array<keyof ShipRecord> = ['project', 'hullNumber', 'startDate', 'dockInDate', 'dockOutDate', 'deliveryDate', 'trialDate']
 
 const clean = (value: string) => value.toLowerCase().replace(/[\s_\-.]/g, '')
 
@@ -60,7 +63,7 @@ const splitLine = (line: string, delimiter: string): string[] => {
 
 /**
  * Parses text pasted from Excel (tab separated) or a CSV file. With a header row, columns are found by name
- * (English or Chinese); without one, the order is: project, hull no., start, dock in, dock out, delivery.
+ * (English or Chinese); without one, the order is: project, hull no., start, dock in, dock out, delivery, trial (optional).
  */
 export const parseShipTable = (text: string): ShipRecord[] => {
   const lines = text.split(/\r?\n/).filter((line) => line.trim())
@@ -88,6 +91,7 @@ export const parseShipTable = (text: string): ShipRecord[] => {
       dockInDate: normalizeDate(at('dockInDate')),
       dockOutDate: normalizeDate(at('dockOutDate')),
       deliveryDate: normalizeDate(at('deliveryDate')),
+      trialDate: normalizeDate(at('trialDate')),
     }
   })
 }
@@ -141,23 +145,25 @@ export const buildShipImportPlan = (existingShips: Ship[], existingProjects: Pro
     if (hullNumber.length > 100) return skip('Hull no. is too long (100 characters max)')
     if (projectName.length > 200) return skip('Project name is too long (200 characters max)')
     if (seenHulls.has(hullNumber.toLowerCase())) return skip('Hull no. appears twice in the pasted data')
-    const { startDate, dockInDate, dockOutDate, deliveryDate } = record
+    const { startDate, dockInDate, dockOutDate, deliveryDate, trialDate } = record
     if (![startDate, dockInDate, dockOutDate, deliveryDate].every((value) => isValidIsoDate(value))) {
       return skip('A milestone date is missing or not a valid YYYY-MM-DD date')
     }
-    if (!isDateOrderValid({ startDate, dockInDate, dockOutDate, deliveryDate })) {
-      return skip('Dates must be in order: start ≤ dock in ≤ dock out ≤ delivery')
+    if (trialDate && !isValidIsoDate(trialDate)) return skip('The trial date is not a valid YYYY-MM-DD date')
+    if (!isDateOrderValid({ startDate, dockInDate, dockOutDate, trialDate, deliveryDate })) {
+      return skip('Dates must be in order: start ≤ dock in ≤ dock out ≤ trial ≤ delivery')
     }
     const existing = byHull.get(hullNumber.toLowerCase())
     if (!projectName && !existing) return skip('No project, and no existing ship with this hull no. to take it from')
     seenHulls.add(hullNumber.toLowerCase())
     const projectId = projectName ? ensureProject(projectName).id : existing!.projectId
-    const dates = { startDate, dockInDate, dockOutDate, deliveryDate }
+    // An empty trial column keeps the trial date a ship already has.
+    const dates = { startDate, dockInDate, dockOutDate, deliveryDate, trialDate: trialDate || existing?.trialDate || '' }
     if (existing) {
       const changed =
         existing.projectId !== projectId ||
         existing.hullNumber !== hullNumber ||
-        (Object.keys(dates) as Array<keyof typeof dates>).some((key) => existing[key] !== dates[key])
+        (Object.keys(dates) as Array<keyof typeof dates>).some((key) => (existing[key] ?? '') !== dates[key])
       if (changed) {
         const next: Ship = { ...existing, projectId, hullNumber, ...dates }
         replacements.set(existing.id, next)

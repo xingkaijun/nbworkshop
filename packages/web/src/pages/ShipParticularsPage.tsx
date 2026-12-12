@@ -24,6 +24,7 @@ const MILESTONES = [
   ['startDate', 'Start'],
   ['dockInDate', 'Dock in'],
   ['dockOutDate', 'Dock out'],
+  ['trialDate', 'Trial'],
   ['deliveryDate', 'Delivery'],
 ] as const
 
@@ -225,7 +226,7 @@ export default function ShipParticularsPage() {
   const allText = useMemo(() => {
     if (!own.sheet || !ship) return ''
     const lines = [`Hull No.: ${ship.hullNumber}`, ...(project ? [`Project: ${project.name}`] : [])]
-    for (const [key, label] of MILESTONES) lines.push(`${label}: ${ship[key]}`)
+    for (const [key, label] of MILESTONES) lines.push(`${label}: ${ship[key] ?? ''}`)
     for (const section of PARTICULAR_SECTIONS) {
       const source = scopeOf(section) === 'fleet' ? fleet.sheet : own.sheet
       if (!source) continue
@@ -301,8 +302,8 @@ export default function ShipParticularsPage() {
         {MILESTONES.map(([key, label]) => (
           <div key={key} className="particulars-milestone">
             <span>{label}</span>
-            <strong>{formatDate(ship[key])}</strong>
-            <CopyButton text={ship[key]} label={`Copy ${label.toLowerCase()} date`} />
+            <strong>{ship[key] ? formatDate(ship[key]!) : '\u2014'}</strong>
+            <CopyButton text={ship[key] ?? ''} label={`Copy ${label.toLowerCase()} date`} />
           </div>
         ))}
         <p className="particulars-milestone-note">Milestones are edited on the <Link to="/ships">Ships</Link> page.</p>

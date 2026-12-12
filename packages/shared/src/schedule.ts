@@ -15,6 +15,8 @@ export interface Ship {
   startDate: ISODate;
   dockInDate: ISODate;
   dockOutDate: ISODate;
+  /** Sea trial date; '' (or missing) when not planned yet. */
+  trialDate?: ISODate;
   deliveryDate: ISODate;
   order: number;
 }
@@ -94,8 +96,15 @@ export const validateSchedule = (value: unknown): ScheduleData => {
       !isValidIsoDate(ship.dockInDate) ||
       !isValidIsoDate(ship.dockOutDate) ||
       !isValidIsoDate(ship.deliveryDate) ||
+      !(ship.trialDate === undefined || ship.trialDate === '' || isValidIsoDate(ship.trialDate)) ||
       !isOrder(ship.order) ||
-      !isDateOrderValid({ startDate: ship.startDate, dockInDate: ship.dockInDate, dockOutDate: ship.dockOutDate, deliveryDate: ship.deliveryDate })
+      !isDateOrderValid({
+        startDate: ship.startDate,
+        dockInDate: ship.dockInDate,
+        dockOutDate: ship.dockOutDate,
+        trialDate: ship.trialDate as string | undefined,
+        deliveryDate: ship.deliveryDate,
+      })
     ) {
       throw new Error('Invalid ship milestones, or referenced project does not exist.');
     }
@@ -106,6 +115,7 @@ export const validateSchedule = (value: unknown): ScheduleData => {
       startDate: ship.startDate,
       dockInDate: ship.dockInDate,
       dockOutDate: ship.dockOutDate,
+      trialDate: (ship.trialDate as string | undefined) ?? '',
       deliveryDate: ship.deliveryDate,
       order: ship.order,
     };

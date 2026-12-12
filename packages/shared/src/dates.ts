@@ -16,6 +16,11 @@ export const isDateOrderValid = (ship: {
   startDate: string;
   dockInDate: string;
   dockOutDate: string;
+  /** Sea trial. Optional: an empty value means "not planned yet". */
+  trialDate?: string;
   deliveryDate: string;
 }): boolean =>
-  ship.startDate <= ship.dockInDate && ship.dockInDate <= ship.dockOutDate && ship.dockOutDate <= ship.deliveryDate;
+  ship.startDate <= ship.dockInDate &&
+  ship.dockInDate <= ship.dockOutDate &&
+  ship.dockOutDate <= ship.deliveryDate &&
+  (!ship.trialDate || (ship.dockOutDate <= ship.trialDate && ship.trialDate <= ship.deliveryDate));

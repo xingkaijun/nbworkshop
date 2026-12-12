@@ -8,7 +8,11 @@ const ship: Ship = { id: 's1', projectId: 'p1', hullNumber: 'H9101', startDate: 
 describe('parseShipTable', () => {
   it('reads tab separated rows in the default column order', () => {
     const rows = parseShipTable('VLEC\tH9101\t2026-01-01\t2026-02-01\t2026-03-01\t2026-04-01\n')
-    expect(rows).toEqual([{ project: 'VLEC', hullNumber: 'H9101', startDate: '2026-01-01', dockInDate: '2026-02-01', dockOutDate: '2026-03-01', deliveryDate: '2026-04-01' }])
+    expect(rows).toEqual([{ project: 'VLEC', hullNumber: 'H9101', startDate: '2026-01-01', dockInDate: '2026-02-01', dockOutDate: '2026-03-01', deliveryDate: '2026-04-01', trialDate: '' }])
+  })
+  it('reads an optional trial column, by position or by header', () => {
+    expect(parseShipTable('VLEC\tH1\t2026-01-01\t2026-02-01\t2026-03-01\t2026-04-01\t2026-03-20')[0].trialDate).toBe('2026-03-20')
+    expect(parseShipTable('Project\tHull no.\tStart\tDock in\tDock out\tDelivery\tTrial\nVLEC\tH1\t2026-01-01\t2026-02-01\t2026-03-01\t2026-04-01\t2026/3/20')[0].trialDate).toBe('2026-03-20')
   })
   it('finds columns by header name, in any order, English or Chinese', () => {
     const rows = parseShipTable('船号\t项目\t交船\t开工\t进坞\t出坞\nH1\tLNG\t2027/1/5\t2025/2/13\t2026/4/1\t2026/6/26')
@@ -22,6 +26,16 @@ describe('parseShipTable', () => {
     expect(parseShipTable('\n\n')).toEqual([])
     expect(normalizeDate('2026.3.7')).toBe('2026-03-07')
     expect(normalizeDate('07/03/2026')).toBe('07/03/2026') // ambiguous: left alone, rejected later
+  })
+})
+
+describe('buildShipImportPlan trial date', () => {
+  const base = { project: 'VLEC', hullNumber: 'H9101', startDate: '2026-01-01', dockInDate: '2026-02-01', dockOutDate: '2026-03-01', deliveryDate: '2026-04-01' }
+  it('sets the trial date, skips one outside dock out and delivery, and keeps an existing one when the column is empty', () => {
+    expect(buildShipImportPlan([ship], [project], [{ ...base, trialDate: '2026-03-20' }]).updated[0].trialDate).toBe('2026-03-20')
+    expect(buildShipImportPlan([ship], [project], [{ ...base, trialDate: '2026-05-01' }]).skipped).toHaveLength(1)
+    const withTrial = { ...ship, trialDate: '2026-03-20' }
+    expect(buildShipImportPlan([withTrial], [project], [{ ...base, trialDate: '' }]).updated).toHaveLength(0)
   })
 })
 

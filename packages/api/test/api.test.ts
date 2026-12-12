@@ -167,6 +167,18 @@ describe('board', () => {
     const row = h.app.db.prepare('SELECT updated_by FROM ships WHERE id = ?').get('s1') as { updated_by: string };
     expect(row.updated_by).toBe('admin-1');
   });
+  it('stores an optional trial date between dock out and delivery', async () => {
+    const tag = (await h.call(member, '/api/board')).headers.get('etag')!;
+    const withTrial = { ...ship, deliveryDate: '2026-06-30', trialDate: '2026-06-10' };
+    const ok = await h.call(member, '/api/board', { method: 'PUT', body: board({ ships: [withTrial], assignments: [] }), headers: { 'if-match': tag } });
+    expect(ok.status).toBe(200);
+    expect(ok.body.ships[0].trialDate).toBe('2026-06-10');
+    expect((await h.call(member, '/api/audit')).text).toContain('Ship H9101: trial none');
+    const early = await h.call(member, '/api/board', { method: 'PUT', body: board({ ships: [{ ...withTrial, trialDate: '2026-02-01' }], assignments: [] }), headers: { 'if-match': ok.headers.get('etag')! } });
+    expect(early.status).toBe(422);
+    const cleared = await h.call(member, '/api/board', { method: 'PUT', body: board({ ships: [{ ...withTrial, trialDate: '' }], assignments: [] }), headers: { 'if-match': ok.headers.get('etag')! } });
+    expect(cleared.body.ships[0].trialDate).toBe('');
+  });
   it('rejects invalid boards and unknown people', async () => {
     const tag = (await h.call(member, '/api/board')).headers.get('etag')!;
     const bad = await h.call(member, '/api/board', { method: 'PUT', body: board({ ships: [{ ...ship, deliveryDate: '2020-01-01' }] }), headers: { 'if-match': tag } });

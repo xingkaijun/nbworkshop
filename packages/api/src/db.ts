@@ -153,6 +153,11 @@ CREATE TABLE hr_files (
 CREATE INDEX idx_hr_files_employee ON hr_files(kind, employee_id);
 `,
   },
+  {
+    name: '004_ship_trial_date',
+    // Sea trial date. '' means "not planned yet", so ships that already exist stay valid.
+    sql: `ALTER TABLE ships ADD COLUMN trial_date TEXT NOT NULL DEFAULT '';`,
+  },
 ];
 
 export function openDb(directory: string, fileName = 'nbworkshop.sqlite'): Db {
