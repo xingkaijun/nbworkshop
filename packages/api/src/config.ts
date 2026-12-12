@@ -14,6 +14,31 @@ export interface Config {
   distDir: string;
   host: string;
   port: number;
+  /**
+   * kjx-auth service client for creating sign-in accounts and asking admins to disable leavers' accounts.
+   * Undefined when NBW_KJX_CLIENT_ID / NBW_KJX_CLIENT_SECRET are not set: the feature is then off.
+   */
+  kjxService?: KjxServiceConfig;
+}
+
+export interface KjxServiceConfig {
+  /** client_credentials token endpoint, e.g. http://127.0.0.1:8090/oauth/token */
+  tokenUrl: string;
+  /** Origin of kjx-auth's /api/service/* endpoints, e.g. http://127.0.0.1:8090 */
+  serviceUrl: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+function readKjxService(env: NodeJS.ProcessEnv): KjxServiceConfig | undefined {
+  const clientId = env.NBW_KJX_CLIENT_ID?.trim() ?? '';
+  const clientSecret = env.NBW_KJX_CLIENT_SECRET ?? '';
+  if (!clientId && !clientSecret) return undefined;
+  // Half a configuration is a mistake, not "off": say so at start-up instead of failing on the first new employee.
+  if (!clientId || !clientSecret) throw Error('Set both NBW_KJX_CLIENT_ID and NBW_KJX_CLIENT_SECRET, or neither.');
+  const serviceUrl = safeUrl(env.KJX_SERVICE_URL, 'KJX_SERVICE_URL').origin;
+  const tokenUrl = safeUrl(env.KJX_TOKEN_URL || serviceUrl + '/oauth/token', 'KJX_TOKEN_URL', true).href;
+  return { tokenUrl, serviceUrl, clientId, clientSecret };
 }
 
 function safeUrl(value: string | undefined, name: string, allowPath = false): URL {
@@ -63,5 +88,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     distDir,
     host,
     port,
+    kjxService: readKjxService(env),
   };
 }

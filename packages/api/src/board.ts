@@ -200,3 +200,49 @@ function applyBoard(db: Db, who: Principal, current: ReturnType<typeof readBoard
   db.prepare('UPDATE board_meta SET revision = revision + 1 WHERE id = 1').run();
   return readBoard(db);
 }
+
+// ---------------------------------------------------------------- ship milestones for other apps (NBINS)
+
+export const MILESTONES = [
+  { key: 'start', label: 'Start', column: 'start_date' },
+  { key: 'dockIn', label: 'Dock in', column: 'dock_in_date' },
+  { key: 'dockOut', label: 'Dock out', column: 'dock_out_date' },
+  { key: 'trial', label: 'Sea trial', column: 'trial_date' },
+  { key: 'delivery', label: 'Delivery', column: 'delivery_date' },
+] as const;
+
+export interface ShipMilestones {
+  hullNumber: string;
+  projectId: string;
+  projectName: string;
+  milestones: Array<{ key: (typeof MILESTONES)[number]['key']; label: (typeof MILESTONES)[number]['label']; date: string }>;
+}
+
+/** "H2401", "h 2401", "H-2401" and "2401" are the same hull: no whitespace, no case, no leading H or H-. */
+export const normalizeHull = (hull: string): string => hull.replace(/\s+/g, '').toUpperCase().replace(/^H-?/, '');
+
+/**
+ * Milestones of each ship, without the ones not planned yet, in date order. Without `hull`: every ship of an active
+ * project. With `hull`: the ships with that hull number, whatever their project's state (a delivered ship's
+ * project is often hidden on the board).
+ */
+export function readShipMilestones(db: Db, hull?: string): ShipMilestones[] {
+  const rows = db
+    .prepare(
+      `SELECT s.*, p.name AS project_name, p.active AS project_active FROM ships s JOIN projects p ON p.id = s.project_id
+       ORDER BY p.sort_order, p.name, s.sort_order, s.id`,
+    )
+    .all() as Row[];
+  const wanted = hull === undefined ? undefined : normalizeHull(hull);
+  return rows
+    .filter((r) => (wanted === undefined ? r.project_active === 1 : wanted !== '' && normalizeHull(String(r.hull_number)) === wanted))
+    .map((r) => ({
+      hullNumber: String(r.hull_number),
+      projectId: String(r.project_id),
+      projectName: String(r.project_name),
+      milestones: MILESTONES.map((m) => ({ key: m.key, label: m.label, date: String(r[m.column] ?? '') }))
+        .filter((m) => m.date !== '')
+        // Stable sort: equal dates keep the order start, dock in, dock out, trial, delivery.
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+    }));
+}

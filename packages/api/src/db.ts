@@ -165,6 +165,17 @@ CREATE INDEX idx_hr_files_employee ON hr_files(kind, employee_id);
     // replaced. JSON; '' when there is nothing to keep.
     sql: `ALTER TABLE audit_log ADD COLUMN details TEXT NOT NULL DEFAULT '';`,
   },
+  {
+    name: '006_auth_accounts',
+    // The employee's kjx-auth sign-in account (created from here, or '' when none is linked) and where the request to
+    // disable it after a resignation stands: '' | 'requested' | 'already_disabled' | 'failed' | 'withdrawn'.
+    // Written with their own UPDATE that leaves the employee version alone. Never holds a password.
+    sql: `
+ALTER TABLE employees ADD COLUMN auth_user_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE employees ADD COLUMN auth_username TEXT NOT NULL DEFAULT '';
+ALTER TABLE employees ADD COLUMN auth_disable_status TEXT NOT NULL DEFAULT '';
+`,
+  },
 ];
 
 export function openDb(directory: string, fileName = 'nbworkshop.sqlite'): Db {

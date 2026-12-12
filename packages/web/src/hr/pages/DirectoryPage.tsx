@@ -6,6 +6,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AlertCircle, ArrowRight, Download, FolderOpen, LayoutGrid, List, Plus, Printer, Search, UserMinus, Users, X } from 'lucide-react'
 import { annualLeaveBalance, reactivateEmployee, toLocalDateString as toLocalDate } from '@nbw/shared'
 import { useSession } from '../../auth-context'
+import { AccountNoticeBanner, AccountSection, TempPasswordDialog } from '../components/AccountPanel'
 import { EmployeeDetail } from '../components/EmployeeDetail'
 import { employeeFileService } from '../components/EmployeeFiles'
 import { HrPage, SaveBanner } from '../components/HrPage'
@@ -48,6 +49,8 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
   const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false)
   const [newEmployee, setNewEmployee] = useState<Partial<Employee>>(EMPTY_DRAFT)
   const [, setDetailDirty] = useState(false)
+  // A just-created account: the temporary password lives here until the dialog is closed, and nowhere else.
+  const [createdAccount, setCreatedAccount] = useState<{ fullName: string; username: string; tempPassword: string } | null>(null)
   const toLocalDateString = toLocalDate
   const addFormDirty = showAddEmployeeModal && JSON.stringify(newEmployee) !== JSON.stringify(EMPTY_DRAFT)
   const departments = useMemo(() => [...new Set([...DEPARTMENT_OPTIONS, ...employees.map((e) => e.department)])].sort(), [employees])
@@ -147,12 +150,21 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
       photoUrl: '',
       projectId: newEmployee.projectId || 'Unassigned',
       joiningDate: newEmployee.joiningDate || toLocalDateString(),
-    }).then((created) => {
+    }).then(({ employee: created, account }) => {
       setSearchQuery('')
       resetAddEmployee()
       setSelectedEmployee(created)
+      if (account.status === 'created') setCreatedAccount({ fullName: created.fullName, username: account.username, tempPassword: account.tempPassword })
     }, () => undefined)
   }
+
+  const handleCreateAccount = (employee: Employee) => {
+    void hr.createAccount(employee.id).then((account) => {
+      if (account.status === 'created') setCreatedAccount({ fullName: employee.fullName, username: account.username, tempPassword: account.tempPassword })
+    }, () => undefined)
+  }
+  const handleRetryDisable = (empId: string) => void hr.retryDisableRequest(empId).catch(() => undefined)
+  const notice = hr.accountNotice
 
   const handleResignEmployee = (empId: string, resignationDate: string = toLocalDateString()) => {
     const existing = employees.find((e) => e.id === empId)
@@ -176,7 +188,17 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
 
 
   return (
-    <HrPage view={currentView} banner={<SaveBanner saving={hr.saving} message={hr.message} onDismiss={hr.clearMessage} />}>
+    <HrPage
+      view={currentView}
+      banner={
+        <>
+          <SaveBanner saving={hr.saving} message={hr.message} onDismiss={hr.clearMessage} />
+          {notice && (
+            <AccountNoticeBanner notice={notice} busy={hr.saving} onRetry={() => handleRetryDisable(notice.employeeId)} onDismiss={() => hr.showAccountNotice(null)} />
+          )}
+        </>
+      }
+    >
       {hr.error && (
         <p role="alert" className="alertBanner danger">{hr.error} <button type="button" className="textAction" onClick={hr.reload}>Retry</button></p>
       )}
@@ -587,8 +609,19 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
           leaveBalance={getLeaveBalance(selectedEmployee)}
           onDirtyChange={setDetailDirty}
           lastChanged={selectedEmployee.updatedAt.slice(0, 16).replace('T', ' ')}
+          account={
+            <AccountSection
+              account={selectedEmployee.account}
+              active={selectedEmployee.status === EmployeeStatus.ACTIVE}
+              readOnly={false}
+              busy={hr.saving}
+              onCreate={() => handleCreateAccount(selectedEmployee)}
+              onRetry={() => handleRetryDisable(selectedEmployee.id)}
+            />
+          }
         />
       )}
+      {createdAccount && <TempPasswordDialog {...createdAccount} onClose={() => setCreatedAccount(null)} />}
       {id && !selectedEmployee && !hr.loading && (
         <p role="alert" className="alertBanner warning">This employee no longer exists. <button type="button" className="textAction" onClick={() => navigate(base)}>Back</button></p>
       )}
