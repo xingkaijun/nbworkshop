@@ -4,9 +4,9 @@ import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { Hono, type Context } from 'hono';
 import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, isValidMonth, MAX_EMPLOYEE_FILE_BYTES, MAX_TEMPLATE_BYTES, ValidationError, type RecordKind } from '@nbw/shared';
-import { listAudit, type Principal } from './audit';
+import { getAuditEntry, listAudit, type Principal } from './audit';
 import { createAuthenticator, type Authenticator } from './auth';
-import { readBoard, writeBoard } from './board';
+import { BoardConflictProblem, readBoard, writeBoard } from './board';
 import { inside, type Config } from './config';
 import { openDb, type Db } from './db';
 import {
@@ -91,10 +91,25 @@ async function readBytes(c: Context, max: number): Promise<Uint8Array> {
   return new Uint8Array(await readBody(c, 'application/octet-stream', max, { type: 'binary_required', tooLarge: 'file_too_large', empty: 'empty_file' }));
 }
 
-const download = (name: string, type: string, data: Uint8Array) =>
-  new Response(Buffer.from(data), {
-    headers: { 'Content-Type': type, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` },
+/** Types the browser may show in a tab instead of downloading (on request, with `?inline=1`). */
+export const PREVIEW_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+
+/**
+ * For a previewed file: the browser's own PDF or image viewer needs object-src (Chrome renders PDFs as an embedded
+ * viewer), nothing else is allowed, and the page still cannot be framed.
+ */
+export const PREVIEW_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; object-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+const download = (name: string, type: string, data: Uint8Array, inline = false) => {
+  const preview = inline && PREVIEW_TYPES.has(type);
+  return new Response(Buffer.from(data), {
+    headers: {
+      'Content-Type': type,
+      'Content-Disposition': `${preview ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+      ...(preview ? { 'Content-Security-Policy': PREVIEW_CSP } : {}),
+    },
   });
+};
 
 const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -140,7 +155,8 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('X-Frame-Options', 'DENY');
-    headers.set('Content-Security-Policy', policy);
+    // A previewed file brings its own, equally strict policy (see PREVIEW_CSP).
+    if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', policy);
   });
 
   app.get('/health', (c) => c.json({ ok: true }));
@@ -269,7 +285,7 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
   app.get('/api/employees/:id/files/:fileId', (c) => {
     if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
     const { file, data } = readFile(db, 'resume', c.req.param('fileId'), c.req.param('id'));
-    return download(file.name, file.contentType, data);
+    return download(file.name, file.contentType, data, c.req.query('inline') === '1');
   });
 
   app.delete('/api/employees/:id/files/:fileId', (c) => {
@@ -286,7 +302,8 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
 
   app.post('/api/contract-templates', async (c) => {
     const user = c.get('user');
-    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    // Templates are shared by everyone generating contracts: only an admin may replace them.
+    if (!can(user.role, 'template.write')) throw new HttpProblem(403, 'admin_required');
     const file = insertFile(db, user, 'template', c.req.query('name') ?? '', await readBytes(c, MAX_TEMPLATE_BYTES));
     return c.json({ template: file }, 201);
   });
@@ -299,7 +316,7 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
 
   app.delete('/api/contract-templates/:id', (c) => {
     const user = c.get('user');
-    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    if (!can(user.role, 'template.write')) throw new HttpProblem(403, 'admin_required');
     deleteTemplate(db, user, c.req.param('id'));
     return c.json({ ok: true });
   });
@@ -316,8 +333,13 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     const user = c.get('user');
     if (!can(user.role, 'board.write')) throw new HttpProblem(403, 'read_only');
     if (!c.req.header('if-match')) throw new HttpProblem(428, 'revision_required');
-    const board = writeBoard(db, user, c.req.header('if-match'), await readJson(c));
+    // Either the board itself, or { board, base } where base is the board this tab started from: with a base, a
+    // save made after someone else's is merged row by row instead of refused.
+    const body = asObject(await readJson(c, MAX_BODY_BYTES * 2));
+    const withBase = 'board' in body;
+    const board = writeBoard(db, user, c.req.header('if-match'), withBase ? body.board : body, withBase ? body.base : undefined);
     c.header('ETag', board.tag);
+    if (board.merged) c.header('X-NBW-Merged', '1');
     return c.json(board.data);
   });
 
@@ -356,6 +378,16 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     });
   });
 
+  app.get('/api/audit/:id', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'audit.read')) throw new HttpProblem(403, 'read_only');
+    const id = Number(c.req.param('id'));
+    if (!Number.isSafeInteger(id)) throw new HttpProblem(404, 'not_found');
+    const entry = getAuditEntry(db, user.role, id);
+    if (!entry) throw new HttpProblem(404, 'not_found');
+    return c.json({ entry });
+  });
+
   // ---- web app
   app.all('*', (c) => {
     if (c.req.path.startsWith('/api/') || !['GET', 'HEAD'].includes(c.req.method)) throw new HttpProblem(404, 'not_found');
@@ -363,6 +395,7 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
   });
 
   app.onError((error, c) => {
+    if (error instanceof BoardConflictProblem) return c.json({ error: error.code, code: error.code, conflicts: error.conflicts }, 412);
     if (error instanceof HttpProblem) return c.json({ error: error.code, code: error.code }, error.status as 400);
     if (error instanceof ValidationError) return c.json({ error: error.code, code: error.code }, 422);
     console.error(error);

@@ -37,14 +37,15 @@ export const SavePill = () => {
 
 /** Banners for the states that need a decision: a save conflict, a failed save, a failed load. */
 export const SaveAlerts = () => {
-  const { save, saveNow, reload, resolveConflict } = useApp()
+  const { save, saveNow, reload, conflicts, resolveConflict } = useApp()
   if (save.state === 'conflict') {
+    const shown = conflicts.slice(0, 5).map((c) => c.label).join('; ') + (conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : '')
     return (
       <div className="board-alert is-conflict" role="alert">
         <AlertTriangle size={16} />
-        <span>{save.message}</span>
-        <button className="button ghost" type="button" onClick={() => resolveConflict('server')}>Load server version (discard mine)</button>
-        <button className="button primary" type="button" onClick={() => resolveConflict('mine')}>Keep mine (overwrite server)</button>
+        <span>{save.message}{shown && <> Rows: {shown}.</>}</span>
+        <button className="button ghost" type="button" onClick={() => resolveConflict('server')}>Use theirs for these rows</button>
+        <button className="button primary" type="button" onClick={() => resolveConflict('mine')}>Keep mine for these rows</button>
       </div>
     )
   }

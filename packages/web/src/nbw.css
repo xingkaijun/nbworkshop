@@ -229,3 +229,10 @@ html, body, #root { min-height: 100%; }
 .nbw .ship-name-cell { color: var(--pr-ink); }
 .nbw .ship-name-cell.is-empty { color: var(--pr-muted); }
 .nbw .copy-button.mini-action-button { width: auto; height: 27px; padding: 0 7px; gap: 3px; grid-auto-flow: column; }
+
+/* Change log: previous values of an entry */
+.nbw .activity-page .note-cell { max-width: 640px; }
+.nbw .activity-page .audit-toggle { margin-left: 8px; padding: 2px 8px; font-size: 12px; }
+.nbw .activity-page .audit-changes { margin-top: 8px; font-size: 12px; }
+.nbw .activity-page .audit-snapshot { margin-top: 8px; }
+.nbw .activity-page .audit-snapshot pre { max-height: 320px; overflow: auto; padding: 8px; background: #f5f7f8; border-radius: 6px; font-size: 12px; white-space: pre-wrap; word-break: break-word; }

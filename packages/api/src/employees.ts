@@ -14,7 +14,7 @@ import {
   type RecordKind,
   type RecordKinds,
 } from '@nbw/shared';
-import { audit, type Principal } from './audit';
+import { audit, type FieldChange, type Principal } from './audit';
 import { tx, type Db } from './db';
 import { HttpProblem } from './errors';
 
@@ -104,7 +104,8 @@ export function createEmployee(db: Db, who: Principal, raw: unknown): EmployeeRo
   });
 }
 
-const FIELD_LABELS: Array<[keyof EmployeeCore, string]> = [
+/** Fields compared on update, in the order the change log lists them. */
+const FIELDS: Array<[keyof EmployeeCore, string]> = [
   ['fullName', 'name'],
   ['department', 'department'],
   ['position', 'position'],
@@ -117,7 +118,36 @@ const FIELD_LABELS: Array<[keyof EmployeeCore, string]> = [
   ['passport', 'passport'],
   ['idNumber', 'ID number'],
   ['doorCardNumber', 'door card'],
+  ['employmentBreaks', 'employment breaks'],
+  ['birthday', 'birthday'],
+  ['address', 'address'],
+  ['personalEmail', 'personal email'],
+  ['annualLeaveEntitlement', 'annual leave entitlement'],
+  ['photoUrl', 'photo'],
+  ['resumeUrl', 'résumé link'],
 ];
+
+/** ID card and passport numbers: the change log keeps only the last four characters. */
+const MASKED = new Set<keyof EmployeeCore>(['idNumber', 'passport']);
+
+export const maskId = (value: string) => (value ? '****' + value.slice(-4) : '');
+
+const fieldText = (key: keyof EmployeeCore, value: EmployeeCore[keyof EmployeeCore]): string => {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return MASKED.has(key) ? maskId(text) : text;
+};
+
+/** The fields that differ between two versions of an employee, with masked before and after values. */
+export function employeeChanges(before: EmployeeCore, after: EmployeeCore): FieldChange[] {
+  return FIELDS.flatMap(([key, field]) => {
+    const from = fieldText(key, before[key]);
+    const to = fieldText(key, after[key]);
+    if (JSON.stringify(before[key]) === JSON.stringify(after[key])) return [];
+    return [{ field, before: from, after: to }];
+  });
+}
+
+const short = (text: string) => (text === '' ? '(empty)' : text.length > 40 ? text.slice(0, 39) + '…' : text);
 
 export function updateEmployee(db: Db, who: Principal, id: string, version: unknown, raw: unknown): EmployeeRow {
   if (!Number.isInteger(version)) throw new HttpProblem(428, 'version_required');
@@ -125,12 +155,8 @@ export function updateEmployee(db: Db, who: Principal, id: string, version: unkn
   return tx(db, () => {
     const current = getEmployee(db, id);
     if (current.version !== version) throw new HttpProblem(409, 'version_conflict');
-    const changed = FIELD_LABELS.filter(([key]) => current[key] !== core[key]).map(([, label]) => label);
-    if (JSON.stringify(current.employmentBreaks) !== JSON.stringify(core.employmentBreaks)) changed.push('employment breaks');
-    if (current.birthday !== core.birthday || current.address !== core.address || current.personalEmail !== core.personalEmail) changed.push('personal details');
-    if (current.annualLeaveEntitlement !== core.annualLeaveEntitlement) changed.push('annual leave entitlement');
-    if (current.photoUrl !== core.photoUrl || current.resumeUrl !== core.resumeUrl) changed.push('files');
-    if (changed.length === 0) return current;
+    const changes = employeeChanges(current, core);
+    if (changes.length === 0) return current;
     // A changed employment period must still cover the leave and overtime on file (HR2's server rule).
     const leaves = readRecords(db, id, 'leave');
     const overtime = readRecords(db, id, 'overtime');
@@ -140,7 +166,8 @@ export function updateEmployee(db: Db, who: Principal, id: string, version: unkn
       action: 'employee.update',
       entity: 'employee',
       entityId: id,
-      summary: `Updated ${core.fullName}: ${changed.join(', ')}`,
+      summary: `Updated ${core.fullName}: ${changes.map((c) => `${c.field} ${short(c.before)} → ${short(c.after)}`).join('; ')}`,
+      details: { changes },
     });
     return getEmployee(db, id);
   });
@@ -201,13 +228,23 @@ export function replaceRecords(db: Db, who: Principal, employeeId: string, kind:
       insert.run(employeeId, kind, (record as { id: string }).id, range.from, range.to, JSON.stringify(record));
     }
     db.prepare('UPDATE employees SET version = version + 1, updated_at = ?, updated_by = ? WHERE id = ?').run(new Date().toISOString(), who.id, employeeId);
-    // Counts only: salary and evaluation values never go into the audit log.
+    const oldById = new Map(previous.map((r) => [(r as { id: string }).id, JSON.stringify(r)]));
+    const newIds = new Set(records.map((r) => (r as { id: string }).id));
+    const added = records.filter((r) => !oldById.has((r as { id: string }).id)).length;
+    const removed = [...oldById.keys()].filter((key) => !newIds.has(key)).length;
+    const edited = records.filter((r) => {
+      const old = oldById.get((r as { id: string }).id);
+      return old !== undefined && old !== JSON.stringify(r);
+    }).length;
+    // Counts only for salary and evaluations: their values never go into the audit log. Other kinds keep a copy of
+    // the list as it was, so a mistaken edit can be compared and put back.
     audit(db, who, {
       action: `employee.${kind}`,
       entity: 'employee',
       entityId: employeeId,
       adminOnly: isAdminKind(kind),
-      summary: `${current.fullName}: ${KIND_LABEL[kind]} records changed (${before} → ${records.length})`,
+      summary: `${current.fullName}: ${KIND_LABEL[kind]} records changed (${before} → ${records.length}: ${added} added, ${removed} removed, ${edited} edited)`,
+      ...(isAdminKind(kind) ? {} : { details: { snapshot: previous } }),
     });
     return { employee: getEmployee(db, employeeId) };
   });

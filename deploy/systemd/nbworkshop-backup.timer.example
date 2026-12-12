@@ -1,0 +1,11 @@
+# Template only. Install as /etc/systemd/system/nbworkshop-backup.timer, then: systemctl enable --now nbworkshop-backup.timer
+[Unit]
+Description=Daily NB Workbench database backup
+
+[Timer]
+# 03:45, after PAhub's 03:30 backup. Persistent: a run missed while the host was off happens at the next boot.
+OnCalendar=*-*-* 03:45:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

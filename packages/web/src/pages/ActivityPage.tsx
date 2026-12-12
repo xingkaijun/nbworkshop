@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type AuditRow } from '../api'
+import { api, type AuditDetails, type AuditRow } from '../api'
 import { PageMeta } from '../components/PageMeta'
 
 const PAGE = 100
@@ -16,6 +16,42 @@ const ENTITY_LABELS: Record<string, string> = {
   import: 'Import',
 }
 
+/** What an entry replaced: changed fields before and after, or the list as it was before it was replaced. */
+function Details({ id }: { id: number }) {
+  const [state, setState] = useState<{ details?: AuditDetails | null; error?: string }>({})
+  useEffect(() => {
+    const ctrl = new AbortController()
+    api.auditEntry(id, ctrl.signal).then(
+      (entry) => setState({ details: entry.details }),
+      (e) => { if (!ctrl.signal.aborted) setState({ error: e instanceof Error ? e.message : 'Could not load the details.' }) },
+    )
+    return () => ctrl.abort()
+  }, [id])
+  if (state.error) return <p role="alert">{state.error}</p>
+  if (state.details === undefined) return <p role="status">Loading…</p>
+  if (!state.details) return <p>Nothing was kept for this change.</p>
+  if ('changes' in state.details) {
+    return (
+      <table className="people-table audit-changes">
+        <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
+        <tbody>
+          {state.details.changes.map((c) => (
+            <tr key={c.field}><td>{c.field}</td><td className="note-cell">{c.before || '(empty)'}</td><td className="note-cell">{c.after || '(empty)'}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    )
+  }
+  const text = JSON.stringify(state.details.snapshot, null, 2)
+  return (
+    <div className="audit-snapshot">
+      <p>As it was before this change:</p>
+      <pre>{text}</pre>
+      <button className="button ghost" type="button" onClick={() => void navigator.clipboard?.writeText(text)}>Copy</button>
+    </div>
+  )
+}
+
 /** Who changed what, newest first. Salary and evaluation entries are only returned to administrators, and never contain amounts. */
 export default function ActivityPage() {
   const [entries, setEntries] = useState<AuditRow[]>([])
@@ -23,6 +59,7 @@ export default function ActivityPage() {
   const [loading, setLoading] = useState(true)
   const [done, setDone] = useState(false)
   const [entity, setEntity] = useState('')
+  const [open, setOpen] = useState<number | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   const load = useCallback(async (before?: number, replace = false, signal?: AbortSignal) => {
@@ -90,7 +127,15 @@ export default function ActivityPage() {
               <tr key={row.id}>
                 <td className="numeric-cell">{new Date(row.at).toLocaleString('en-GB', { hour12: false })}</td>
                 <td>{row.userName}</td>
-                <td className="note-cell">{row.summary}</td>
+                <td className="note-cell">
+                  {row.summary}
+                  {row.hasDetails && (
+                    <button className="button ghost audit-toggle" type="button" aria-expanded={open === row.id} onClick={() => setOpen(open === row.id ? null : row.id)}>
+                      {open === row.id ? 'Hide previous values' : 'Previous values'}
+                    </button>
+                  )}
+                  {open === row.id && <Details id={row.id} />}
+                </td>
               </tr>
             ))}
           </tbody>

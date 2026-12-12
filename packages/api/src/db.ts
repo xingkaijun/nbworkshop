@@ -158,6 +158,13 @@ CREATE INDEX idx_hr_files_employee ON hr_files(kind, employee_id);
     // Sea trial date. '' means "not planned yet", so ships that already exist stay valid.
     sql: `ALTER TABLE ships ADD COLUMN trial_date TEXT NOT NULL DEFAULT '';`,
   },
+  {
+    name: '005_audit_details',
+    // What a change replaced, so a mistaken edit can be compared and put back: field values before and after
+    // (ID and passport numbers masked to their last four characters), or a copy of a record list before it was
+    // replaced. JSON; '' when there is nothing to keep.
+    sql: `ALTER TABLE audit_log ADD COLUMN details TEXT NOT NULL DEFAULT '';`,
+  },
 ];
 
 export function openDb(directory: string, fileName = 'nbworkshop.sqlite'): Db {

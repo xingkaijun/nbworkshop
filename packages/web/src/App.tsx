@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
-import { AuthGate } from './auth-context'
+import type { AppRole } from '@nbw/shared'
+import { AuthGate, useSession } from './auth-context'
 import { BoardProvider } from './board/state/AppContext'
 import { Layout } from './components/Layout'
 import { EmployeesProvider, useEmployees } from './employees-context'
@@ -19,6 +20,14 @@ const ActivityPage = lazy(() => import('./pages/ActivityPage'))
 
 const page = (element: ReactNode) => <Suspense fallback={<p role="status" className="nbw-center">Loading…</p>}>{element}</Suspense>
 
+/** Route guard: other roles are sent to the directory before the page (or its code) loads. The server refuses their API calls too. */
+export function RequireRole({ role, children }: { role: AppRole; children: ReactNode }) {
+  const session = useSession()
+  if (session.user.role !== role) return <Navigate to="/directory" replace />
+  return <>{children}</>
+}
+const adminPage = (element: ReactNode) => <RequireRole role="admin">{page(element)}</RequireRole>
+
 // A data router, so pages can block navigation while they hold unsaved edits (ship particulars).
 const router = createBrowserRouter([
   {
@@ -36,8 +45,8 @@ const router = createBrowserRouter([
       { path: 'alumni/:id', element: page(<DirectoryPage view="resigned" />) },
       { path: 'attendance', element: page(<AttendancePage />) },
       { path: 'yearly', element: page(<YearlyPage />) },
-      { path: 'contracts', element: page(<ContractsPage />) },
-      { path: 'payroll', element: page(<PayrollPage />) },
+      { path: 'contracts', element: adminPage(<ContractsPage />) },
+      { path: 'payroll', element: adminPage(<PayrollPage />) },
       { path: 'hr-calendar', element: page(<HrSettingsPage />) },
       { path: 'activity', element: page(<ActivityPage />) },
       { path: '*', element: <Navigate to="/board/schedule" replace /> },

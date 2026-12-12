@@ -53,6 +53,7 @@ export function writeCalendar(db: Db, who: Principal, revision: unknown, raw: un
       action: 'calendar.update',
       entity: 'calendar',
       summary: `Holiday calendar changed: ${added} added, ${removed} removed (${next.holidays.length} holidays, ${next.workingDays.length} make-up working days)`,
+      details: { snapshot: { holidays: current.holidays, workingDays: current.workingDays } },
     });
     return readCalendar(db);
   });
