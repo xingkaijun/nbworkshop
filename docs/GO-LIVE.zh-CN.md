@@ -281,14 +281,13 @@ kjx-auth 每次发布前都会跑 `deploy/release-canary.py`。`xingkaijun/auth`
 
 ## 第 11 步：每日备份
 
-1. 新建 `/etc/systemd/system/nbworkshop-backup.service`：`User=nbworkshop`，`UMask=0077`，`ExecStart` 运行
-   `node /opt/nbworkshop/packages/api/dist/cli.mjs backup /var/lib/nbworkshop/backups`，`EnvironmentFile=/etc/nbworkshop/nbworkshop.env`。
-2. 新建 `/etc/systemd/system/nbworkshop-backup.timer`：每天 03:45（避开 PAhub 03:30 的备份）。
-3. `systemctl enable --now nbworkshop-backup.timer`。
+1. 复制仓库里的示例：`deploy/systemd/nbworkshop-backup.service.example` → `/etc/systemd/system/nbworkshop-backup.service`，
+   `deploy/systemd/nbworkshop-backup.timer.example` → `/etc/systemd/system/nbworkshop-backup.timer`（每天 03:45，避开 PAhub 03:30 的备份；本机保留 14 天）。
+2. `systemctl daemon-reload && systemctl enable --now nbworkshop-backup.timer`。
+3. 异地副本先加密再同步（见 `DEPLOY.md` 第 4 节，私钥不放在本机），异机保留 14 天。备份里有薪资，按同样的保密级别处理。
+4. 按 `DEPLOY.md` 第 4 节做一次恢复演练：把最新备份解密到临时目录，`cli.mjs check` 输出 `integrity: 'ok'`，人数与线上一致。
 
-再按 PAhub 的做法，把 `/var/lib/nbworkshop/backups` 同步到异机，保留 14 天。备份里有薪资，按同样的保密级别处理。
-
-**检查**：`systemctl list-timers | grep nbworkshop` 有下一次运行时间；手动 `systemctl start nbworkshop-backup` 后，备份目录里多了一个文件。
+**检查**：`systemctl list-timers | grep nbworkshop` 有下一次运行时间；手动 `systemctl start nbworkshop-backup` 后，备份目录里多了一个文件；恢复演练通过并记下日期。
 
 ---
 

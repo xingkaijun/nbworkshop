@@ -67,10 +67,55 @@ node packages/api/dist/cli.mjs import-particulars /etc/nbworkshop/data/particula
 ## 4. 备份
 
 ```bash
-node packages/api/dist/cli.mjs backup /var/backups/nbworkshop
+node packages/api/dist/cli.mjs backup /var/lib/nbworkshop/backups
 ```
 
-用 systemd timer 每天跑一次,再同步到异机。备份文件里含薪资,按同样的保密要求处理。
+每天由 systemd timer 跑一次。`deploy/systemd/` 里有两个示例:
+
+```bash
+cp deploy/systemd/nbworkshop-backup.service.example /etc/systemd/system/nbworkshop-backup.service
+cp deploy/systemd/nbworkshop-backup.timer.example   /etc/systemd/system/nbworkshop-backup.timer
+systemctl daemon-reload
+systemctl enable --now nbworkshop-backup.timer
+systemctl start nbworkshop-backup        # 立即跑一次,确认备份目录里多了一个文件
+```
+
+服务每天 03:45 运行(避开 PAhub 03:30 的备份),本机保留 14 天。
+
+**异地副本必须加密**:备份文件里含薪资。离开本机之前先加密,私钥不放在这台服务器上。例如用 [age](https://github.com/FiloSottile/age):
+
+```bash
+# 公钥 age1... 放在服务器上,私钥只保存在异地/离线
+age -r age1xxxxxxxx -o nbworkshop-<时间>.sqlite.age /var/lib/nbworkshop/backups/nbworkshop-<时间>.sqlite
+# 再把 .age 文件同步到异机(按 PAhub 的做法),异机同样保留 14 天
+```
+
+### 恢复演练(上线前做一次,之后每季度一次)
+
+先在临时目录里验证备份能打开,不碰正在运行的库:
+
+```bash
+install -d -m 700 /tmp/nbw-restore
+age -d -i ~/nbworkshop-backup.key -o /tmp/nbw-restore/nbworkshop.sqlite nbworkshop-<时间>.sqlite.age   # 未加密的本机备份直接 cp
+chmod 600 /tmp/nbw-restore/nbworkshop.sqlite
+NBW_DATA_DIR=/tmp/nbw-restore node packages/api/dist/cli.mjs check   # integrity: 'ok',人数、船数与线上一致
+rm -rf /tmp/nbw-restore
+```
+
+真正需要恢复时:
+
+```bash
+systemctl stop nbworkshop
+cd /var/lib/nbworkshop
+mkdir -m 700 before-restore-$(date +%Y%m%d-%H%M%S) && mv nbworkshop.sqlite* before-restore-*/   # 连同 -wal、-shm 一起移走
+cp backups/nbworkshop-<时间>.sqlite nbworkshop.sqlite
+chown nbworkshop:nbworkshop nbworkshop.sqlite && chmod 600 nbworkshop.sqlite
+sudo -u nbworkshop NBW_DATA_DIR=/var/lib/nbworkshop node /opt/nbworkshop/packages/api/dist/cli.mjs check
+systemctl start nbworkshop
+```
+
+把演练日期和结果记下来。单条误改不需要整库恢复:Activity 页里员工资料、请假/合同等记录、节假日日历和船舶资料的修改都可以点
+**Previous values**,看到改之前的值(身份证号、护照号只保留后四位;薪资和评估仍不记数值),照着改回去。
 
 ## 5. 第 2 期(人事)
 
