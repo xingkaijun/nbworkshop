@@ -35,6 +35,8 @@ interface EmployeeDetailProps {
   lastChanged?: string;
   leaveBalance?: number;
   onDirtyChange?: (dirty: boolean) => void;
+  /** The sign-in account block (see AccountSection), shown in the rail under the contact details. */
+  account?: React.ReactNode;
 }
   const normalize = (e: Employee): Employee => ({
     ...e,
@@ -106,7 +108,7 @@ const OpenSubModal = ({ onClose, title, children }: DialogProps) => {
   );
 };
 const safeAvatar = (path?: string) => path?.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && !Array.from(path).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ? path : undefined;
-export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, onClose, onUpdate, onDelete, files, onResign, onReactivate, leaveBalance, onDirtyChange, lastChanged }) => {
+export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, onClose, onUpdate, onDelete, files, onResign, onReactivate, leaveBalance, onDirtyChange, lastChanged, account }) => {
   const formId = React.useId();
   type DetailTab = 'basic' | 'contract' | 'salary' | 'hr' | 'leave' | 'projects';
   const [activeTab, setActiveTab] = useState<DetailTab>('basic');
@@ -419,6 +421,7 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
             {formData.phone && <button type="button" onClick={() => copy(formData.phone)} title="Copy"><Phone /><span>{formData.phone}</span><Copy className="dx-copy" /></button>}
             {formData.address && <div><MapPin /><span>{formData.address}</span></div>}
           </div>
+          {account}
           {lastChanged && <p className="hr-kpi-empty">Last changed {lastChanged}</p>}
           {!isReadOnly && (
             <div className="dx-rail-actions">

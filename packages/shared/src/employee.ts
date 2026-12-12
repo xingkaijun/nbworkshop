@@ -52,11 +52,58 @@ export interface EmployeeCore {
   resumeUrl: string;
 }
 
+/** Where the request to disable a leaver's kjx-auth account stands. '' = never asked. */
+export const DISABLE_STATUSES = ['', 'requested', 'already_disabled', 'failed', 'withdrawn'] as const;
+export type DisableStatus = (typeof DISABLE_STATUSES)[number];
+
+/**
+ * The employee's kjx-auth sign-in account, kept by the server. Read-only for clients: parseEmployeeCore ignores it,
+ * and changing it never bumps the employee version.
+ */
+export interface EmployeeAccount {
+  /** kjx-auth user id; '' while no account is linked. */
+  userId: string;
+  username: string;
+  disableStatus: DisableStatus;
+}
+
 export interface EmployeeRow extends EmployeeCore {
   version: number;
   updatedAt: string;
   updatedBy: string;
+  account: EmployeeAccount;
 }
+
+/**
+ * Result of creating a sign-in account (POST /api/employees and POST /api/employees/:id/account). The temporary
+ * password is in this response only; the server never stores it.
+ */
+export type AccountProvision =
+  | { status: 'created'; username: string; tempPassword: string; roles: Record<string, string> }
+  /** e.g. username_taken, invalid_username, rate_limited, unavailable */
+  | { status: 'failed'; error: string }
+  /** The server has no kjx-auth service client configured. */
+  | { status: 'disabled' };
+
+/**
+ * What happened to the sign-in account after a resignation (`disable`) or a re-employment (`withdraw`), returned by
+ * PUT /api/employees/:id when the status changed and by POST /api/employees/:id/account/disable-request.
+ */
+export type AccountDisableOutcome =
+  | { action: 'disable'; status: 'requested' | 'already_disabled'; username: string }
+  | { action: 'withdraw'; status: 'withdrawn'; username: string; withdrawn: boolean }
+  | { action: 'disable' | 'withdraw'; status: 'failed'; username: string; error: string }
+  | { action: 'disable' | 'withdraw'; status: 'disabled' };
+
+/** kjx-auth's username rule. */
+export const AUTH_USERNAME = /^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/;
+
+/** The sign-in username for a company email: the part before `@`, or '' when it does not fit kjx-auth's rule. */
+export const usernameFromEmail = (email: string): string => {
+  const at = email.trim().lastIndexOf('@');
+  const local = at > 0 ? email.trim().slice(0, at) : '';
+  return AUTH_USERNAME.test(local) ? local : '';
+};
 
 // ---------------------------------------------------------------- field helpers
 

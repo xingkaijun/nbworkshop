@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
-import { createApp, type App } from '../src/app';
+import { createApp, type App, type AppDeps } from '../src/app';
 import { readConfig, type Config } from '../src/config';
-import { createKjxTestSigner } from '../src/vendor/kjx-auth-client';
+import { createKjxTestSigner, SERVICE_TOKEN_TYP } from '../src/vendor/kjx-auth-client';
 
 export const ORIGIN = 'https://nbw.example.test';
 export const ISSUER = 'https://identity.example.test';
@@ -16,11 +16,13 @@ export interface Harness {
   app: App;
   config: Config;
   token: (role: string, sub?: string, extra?: Record<string, unknown>) => string;
+  /** A kjx-auth service token (typ svc+jwt) for client `nbins`, addressed to this app unless claims say otherwise. */
+  serviceToken: (scope: string, claims?: Record<string, unknown>) => string;
   call: (token: string, path: string, init?: { method?: string; body?: unknown; headers?: Record<string, string>; origin?: string | null }) => Promise<{ status: number; body: any; text: string; headers: Headers }>;
   close: () => Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
+export async function startHarness(deps: Pick<AppDeps, 'accounts'> = {}): Promise<Harness> {
   const root = mkdtempSync(join(tmpdir(), 'nbw-test-'));
   const dist = join(root, 'dist');
   mkdirSync(dist);
@@ -40,18 +42,24 @@ export async function startHarness(): Promise<Harness> {
     NBW_DATA_DIR: join(root, 'private'),
     NBW_DIST_DIR: dist,
   });
-  const app = createApp(config);
+  // No kjx-auth service client unless the test brings a fake one.
+  const app = createApp(config, { accounts: null, ...deps });
   const web = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }) as unknown as Server;
   servers.push(web);
   await new Promise((ok) => (web.listening ? ok(null) : web.once('listening', () => ok(null))));
   const base = 'http://127.0.0.1:' + (web.address() as AddressInfo).port;
   const token = (role: string, sub = 'tester', extra: Record<string, unknown> = {}) =>
     signer.signUser('nbworkshop', { role, sub, name: 'User ' + sub, ...extra }, { issuer: ISSUER });
+  const serviceToken = (scope: string, claims: Record<string, unknown> = {}) => {
+    const iat = Math.floor(Date.now() / 1000);
+    return signer.sign({ iss: ISSUER, aud: 'nbworkshop', sub: 'client:nbins', scope, iat, exp: iat + 300, ...claims }, { typ: SERVICE_TOKEN_TYP });
+  };
   return {
     base,
     app,
     config,
     token,
+    serviceToken,
     async call(tok, path, init = {}) {
       const method = init.method ?? 'GET';
       const headers: Record<string, string> = { 'x-auth-token': tok, ...(init.headers ?? {}) };

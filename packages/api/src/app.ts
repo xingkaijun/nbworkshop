@@ -3,12 +3,13 @@ import { extname, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { Hono, type Context } from 'hono';
-import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, isValidMonth, MAX_EMPLOYEE_FILE_BYTES, MAX_TEMPLATE_BYTES, ValidationError, type RecordKind } from '@nbw/shared';
+import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, isValidMonth, MAX_EMPLOYEE_FILE_BYTES, MAX_TEMPLATE_BYTES, ValidationError, type EmployeeRow, type RecordKind } from '@nbw/shared';
 import { getAuditEntry, listAudit, type Principal } from './audit';
-import { createAuthenticator, type Authenticator } from './auth';
-import { BoardConflictProblem, readBoard, writeBoard } from './board';
+import { createAuthenticator, createServiceAuthenticator, type Authenticator, type ServiceAuthenticator } from './auth';
+import { BoardConflictProblem, readBoard, readShipMilestones, writeBoard } from './board';
 import { inside, type Config } from './config';
 import { openDb, type Db } from './db';
+import { provisionAccount, provisionExisting, retryDisableRequest, syncAccountStatus } from './employee-accounts';
 import {
   createEmployee,
   deleteEmployee,
@@ -22,6 +23,7 @@ import {
 } from './employees';
 import { computePayroll, deleteEmployeeFile, deleteTemplate, insertFile, listFiles, readCalendar, readFile, resumeHref, writeCalendar } from './hr';
 import { HttpProblem } from './errors';
+import { createKjxAccounts, type KjxAccounts } from './kjx-accounts';
 import { readParticulars, readShipNames, writeParticulars } from './particulars';
 
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -140,10 +142,33 @@ export interface App {
   close(): void;
 }
 
-export function createApp(config: Config, deps: { db?: Db; authenticate?: Authenticator } = {}): App {
+export interface AppDeps {
+  db?: Db;
+  authenticate?: Authenticator;
+  authenticateService?: ServiceAuthenticator;
+  /** kjx-auth sign-in accounts. `null` turns the feature off; the default follows config.kjxService. */
+  accounts?: KjxAccounts | null;
+}
+
+/** Paths for other apps (service tokens only). Everything else is for signed-in users. */
+const isServicePath = (path: string) => path.startsWith('/api/service/');
+/** The scope a service token needs for each service path. */
+const SERVICE_SCOPES: Record<string, string> = { '/api/service/ship-milestones': 'ships:read' };
+
+export function createApp(config: Config, deps: AppDeps = {}): App {
   const db = deps.db ?? openDb(config.dataDir);
   const authenticate = deps.authenticate ?? createAuthenticator(config);
+  const authenticateService = deps.authenticateService ?? createServiceAuthenticator(config);
+  const accounts = (deps.accounts === undefined ? (config.kjxService ? createKjxAccounts(config.kjxService) : null) : deps.accounts) ?? undefined;
   const app = new Hono<Env>();
+  /** The employee as stored now (after the account columns were written), or `row` if it was deleted meanwhile. */
+  const latest = (row: EmployeeRow): EmployeeRow => {
+    try {
+      return getEmployee(db, row.id);
+    } catch {
+      return row;
+    }
+  };
 
   const policy = csp(config);
   // Set after the handler ran, so they also apply to raw Responses (static files) and to error responses.
@@ -161,8 +186,27 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
 
   app.get('/health', (c) => c.json({ ok: true }));
 
+  // ---- service routes (other apps on this machine; nginx does not forward /api/service/ from outside).
+  // Only a service token in Authorization works here, never X-Auth-Token; the user middleware below skips them.
+  app.use('/api/service/*', async (c, next) => {
+    const scope = Object.hasOwn(SERVICE_SCOPES, c.req.path) ? SERVICE_SCOPES[c.req.path] : undefined;
+    if (!scope) throw new HttpProblem(404, 'not_found');
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') throw new HttpProblem(405, 'method_not_allowed');
+    const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
+    const authorization = incoming ? incoming.headersDistinct.authorization : [c.req.header('authorization')].filter((t): t is string => Boolean(t));
+    await authenticateService(authorization, scope);
+    await next();
+    c.res.headers.set('Cache-Control', 'no-store');
+  });
+
+  app.get('/api/service/ship-milestones', (c) => {
+    const hull = c.req.query('hull');
+    if (hull !== undefined && hull.length > 50) throw new HttpProblem(400, 'invalid_hull');
+    return c.json({ ships: readShipMilestones(db, hull) });
+  });
+
   app.use('*', async (c, next) => {
-    if (c.req.path === '/health') return next();
+    if (c.req.path === '/health' || isServicePath(c.req.path)) return next();
     const incoming = (c.env as { incoming?: IncomingMessage } | undefined)?.incoming;
     const tokens = incoming ? incoming.headersDistinct['x-auth-token'] : [c.req.header('x-auth-token')].filter((t): t is string => Boolean(t));
     const user = await authenticate(tokens);
@@ -194,8 +238,24 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
   app.post('/api/employees', async (c) => {
     const user = c.get('user');
     if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
-    const employee = createEmployee(db, user, asObject(await readJson(c)).employee);
-    return c.json({ employee }, 201);
+    // The employee is committed first; the account is created afterwards and can never undo it.
+    const created = createEmployee(db, user, asObject(await readJson(c)).employee);
+    const account = await provisionAccount(db, accounts, user, created);
+    return c.json({ employee: latest(created), account }, 201);
+  });
+
+  app.post('/api/employees/:id/account', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const account = await provisionExisting(db, accounts, user, c.req.param('id'));
+    return c.json({ employee: getEmployee(db, c.req.param('id')), account });
+  });
+
+  app.post('/api/employees/:id/account/disable-request', async (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
+    const account = await retryDisableRequest(db, accounts, user, c.req.param('id'));
+    return c.json({ employee: getEmployee(db, c.req.param('id')), account });
   });
 
   app.get('/api/employees/:id', (c) => {
@@ -209,7 +269,10 @@ export function createApp(config: Config, deps: { db?: Db; authenticate?: Authen
     const user = c.get('user');
     if (!can(user.role, 'employee.write')) throw new HttpProblem(403, 'read_only');
     const body = asObject(await readJson(c));
-    return c.json({ employee: updateEmployee(db, user, c.req.param('id'), body.version, body.employee) });
+    const { employee, before } = updateEmployee(db, user, c.req.param('id'), body.version, body.employee);
+    // Resigned or re-employed: tell kjx-auth after the commit. Failures are recorded, never undo the update.
+    const account = await syncAccountStatus(db, accounts, user, before, employee);
+    return c.json(account ? { employee: latest(employee), account } : { employee });
   });
 
   app.put('/api/employees/:id/records/:kind', async (c) => {

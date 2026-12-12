@@ -10,6 +10,8 @@ const { mockSession, mockApi, mockEmployees } = vi.hoisted(() => ({
     employee: vi.fn(),
     createEmployee: vi.fn(),
     updateEmployee: vi.fn(),
+    createAccount: vi.fn(),
+    retryDisableRequest: vi.fn(),
     replaceRecords: vi.fn(),
     hrRecords: vi.fn(),
     hrAdminRecords: vi.fn(),
@@ -43,7 +45,7 @@ const row = (overrides: Partial<EmployeeRow> = {}): EmployeeRow => ({
   id: 'e1', version: 1, updatedAt: '2026-06-01T08:00:00.000Z', updatedBy: 'u1', fullName: 'Zhang San', department: 'Hull', position: 'Supervisor',
   status: 'Active', annualLeaveEntitlement: 12, projectId: 'H1024', joiningDate: '2024-01-01', resignationDate: '', phone: '138', email: 'zs@example.com',
   personalEmail: '', birthday: '1990-01-01', address: '', doorCardNumber: '', idNumber: 'ID12345678', passport: 'P1234567', photoUrl: '', resumeUrl: '',
-  employmentBreaks: [], ...overrides,
+  employmentBreaks: [], account: { userId: '', username: '', disableStatus: '' }, ...overrides,
 })
 const employee = (overrides: Partial<Employee> = {}): Employee => ({
   ...row(), contracts: [], leaves: [], overtime: [], projectHistory: [], remarks: [], salaryHistory: [], evaluations: [], ...overrides,
@@ -179,7 +181,7 @@ describe('HR data provider', () => {
     mockApi.hrRecords.mockResolvedValue({ e1: { contract: [], leave: [], overtime: [], projectHistory: [], remark: [] } })
     mockApi.hrAdminRecords.mockResolvedValue({ e1: { salary: [], evaluation: [] } })
     mockApi.calendar.mockResolvedValue({ holidays: [], workingDays: [], revision: 0 })
-    mockApi.updateEmployee.mockResolvedValue(row({ version: 2, phone: '1' }))
+    mockApi.updateEmployee.mockResolvedValue({ employee: row({ version: 2, phone: '1' }) })
     mockApi.replaceRecords.mockResolvedValue({ employee: row({ version: 3, phone: '1' }), records: { remark: [{ id: 'r', date: '2026-01-01', content: 'x', updatedAt: '' }] } })
     const { result } = renderHook(() => useHr(), { wrapper })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -252,6 +254,91 @@ describe('people directory (HR2 cards + drawer)', () => {
     expect(await screen.findByText('Employee dossier')).toBeInTheDocument()
     expect(screen.queryByText(/Delete record/)).not.toBeInTheDocument()
     expect(mockApi.hrAdminRecords).not.toHaveBeenCalled()
+  })
+})
+
+describe('sign-in accounts', () => {
+  const renderDirectory = async (path = '/directory') => {
+    const { MemoryRouter, Route, Routes } = await import('react-router-dom')
+    const { default: DirectoryPage } = await import('../pages/DirectoryPage')
+    mockApi.hrRecords.mockResolvedValue({ e1: { contract: [], leave: [], overtime: [], projectHistory: [], remark: [] } })
+    mockApi.calendar.mockResolvedValue({ holidays: [], workingDays: [], revision: 0 })
+    return render(
+      <HrProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/directory" element={<DirectoryPage view="active" />} />
+            <Route path="/directory/:id" element={<DirectoryPage view="active" />} />
+            <Route path="/alumni" element={<DirectoryPage view="resigned" />} />
+            <Route path="/alumni/:id" element={<DirectoryPage view="resigned" />} />
+          </Routes>
+        </MemoryRouter>
+      </HrProvider>,
+    )
+  }
+
+  it('shows the temporary password once after Create Profile, for a member too', async () => {
+    mockSession.user.role = 'member'
+    mockEmployees.list = [row()]
+    const created = row({ id: 'e9', fullName: 'John Doe', email: 'john.doe@pgnewbuilding.com', account: { userId: 'u9', username: 'john.doe', disableStatus: '' } })
+    mockApi.createEmployee.mockImplementation(async () => {
+      mockEmployees.list = [row(), created]
+      return { employee: created, account: { status: 'created', username: 'john.doe', tempPassword: 'Temp-Pass-123', roles: { nbins: 'inspector' } } }
+    })
+    const view = await renderDirectory()
+    fireEvent.click(await screen.findByRole('button', { name: /Add employee/ }))
+    fireEvent.change(screen.getByLabelText('Full Name *'), { target: { value: 'John Doe' } })
+    fireEvent.change(screen.getByLabelText('Email *'), { target: { value: 'john.doe' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Profile' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Account created for John Doe' })
+    expect(within(dialog).getByTestId('temp-password')).toHaveTextContent('Temp-Pass-123')
+    expect(within(dialog).getByText(/Shown only once\. Tell the new colleague in person/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/NBINS inspector access/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Copy temporary password' })).toBeInTheDocument()
+    expect(mockApi.createEmployee).toHaveBeenCalledWith(expect.objectContaining({ email: 'john.doe@pgnewbuilding.com' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText('Temp-Pass-123')).not.toBeInTheDocument()
+    view.unmount()
+  })
+
+  it('shows a notice when no account was made, and creates it from the drawer', async () => {
+    mockSession.user.role = 'member'
+    mockEmployees.list = [row()]
+    mockApi.createAccount.mockResolvedValue({ employee: row(), account: { status: 'failed', error: 'username_taken' } })
+    await renderDirectory('/directory/e1')
+    expect(await screen.findByText('No sign-in account linked.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Create sign-in account/ }))
+    await waitFor(() => expect(mockApi.createAccount).toHaveBeenCalledWith('e1'))
+    expect(await screen.findByText(/no sign-in account was created for Zhang San\. The username zs is already taken/)).toBeInTheDocument()
+  })
+
+  it('tells the member that admins were asked to disable the account after a resignation, with Retry on failure', async () => {
+    mockSession.user.role = 'member'
+    const linked = { userId: 'u1', username: 'zs', disableStatus: '' as const }
+    mockEmployees.list = [row({ account: linked })]
+    const resigned = row({ version: 2, status: 'Resigned', resignationDate: '2026-06-30', account: { ...linked, disableStatus: 'failed' } })
+    mockApi.updateEmployee.mockResolvedValue({ employee: resigned, account: { action: 'disable', status: 'failed', username: 'zs', error: 'unavailable' } })
+    mockApi.retryDisableRequest.mockResolvedValue({ employee: { ...resigned, account: { ...linked, disableStatus: 'requested' } }, account: { action: 'disable', status: 'requested', username: 'zs' } })
+    vi.spyOn(window, 'alert').mockImplementation(() => undefined)
+    const wrapper = ({ children }: { children: ReactNode }) => <HrProvider>{children}</HrProvider>
+    const { result } = renderHook(() => useHr(), { wrapper })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    await act(async () => {
+      await result.current.saveEmployee({ ...result.current.employees[0], status: 'Resigned', resignationDate: '2026-06-30' })
+    })
+    expect(result.current.accountNotice).toMatchObject({ kind: 'disable', result: { status: 'failed' } })
+    const { AccountNoticeBanner } = await import('../components/AccountPanel')
+    const onRetry = vi.fn()
+    const { rerender } = render(<AccountNoticeBanner notice={result.current.accountNotice!} busy={false} onRetry={onRetry} onDismiss={vi.fn()} />)
+    expect(screen.getByRole('alert')).toHaveTextContent("Could not ask admins to disable zs's sign-in account.")
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(onRetry).toHaveBeenCalled()
+    await act(async () => {
+      await result.current.retryDisableRequest('e1')
+    })
+    rerender(<AccountNoticeBanner notice={result.current.accountNotice!} busy={false} onRetry={onRetry} onDismiss={vi.fn()} />)
+    expect(screen.getByRole('status')).toHaveTextContent("Admins were asked to disable zs's sign-in account.")
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 })
 

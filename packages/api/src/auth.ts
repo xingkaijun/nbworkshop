@@ -6,6 +6,26 @@ import { createKjxVerifier } from './vendor/kjx-auth-client';
 
 export type Authenticator = (tokens: string[] | undefined) => Promise<Principal>;
 
+/** Another app calling /api/service/*, authenticated by a kjx-auth service token. */
+export type ServiceCaller = { clientId: string; scopes: string[] };
+export type ServiceAuthenticator = (authorization: string[] | undefined, scope: string) => Promise<ServiceCaller>;
+
+/**
+ * Verifies `Authorization: Bearer <service token>` (typ svc+jwt, aud = this app, sub client:<id>) and the scope.
+ * User tokens are refused by the verifier (wrong typ), so a signed-in browser cannot use these routes.
+ */
+export function createServiceAuthenticator(config: Config): ServiceAuthenticator {
+  const verifier = createKjxVerifier({ jwksUrl: config.jwksUrl, issuer: config.issuer, audience: config.audience, clockSkewSec: 0 });
+  return async (authorization, scope) => {
+    const match = authorization?.length === 1 ? /^Bearer ([A-Za-z0-9_.-]+)$/.exec(authorization[0]) : null;
+    if (!match) throw new HttpProblem(401, 'invalid_token');
+    const caller = await verifier.verifyService(match[1]);
+    if (!caller) throw new HttpProblem(401, 'invalid_token');
+    if (!caller.scopes.includes(scope)) throw new HttpProblem(403, 'insufficient_scope');
+    return { clientId: caller.clientId, scopes: caller.scopes };
+  };
+}
+
 /** Verifies the single `X-Auth-Token` that nginx forwards after kjx-auth approved the session. */
 export function createAuthenticator(config: Config): Authenticator {
   const verifier = createKjxVerifier({ jwksUrl: config.jwksUrl, issuer: config.issuer, audience: config.audience, clockSkewSec: 0 });

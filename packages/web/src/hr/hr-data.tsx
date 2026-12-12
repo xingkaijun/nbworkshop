@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ADMIN_KINDS, MEMBER_KINDS, type EmployeeRow, type Holiday, type RecordKind, type WorkingDay } from '@nbw/shared'
+import { ADMIN_KINDS, MEMBER_KINDS, type AccountDisableOutcome, type AccountProvision, type EmployeeRow, type Holiday, type RecordKind, type WorkingDay } from '@nbw/shared'
 import { api, ApiError, type EmployeeRecords } from '../api'
 import { useSession } from '../auth-context'
 import { useEmployees } from '../employees-context'
@@ -34,6 +34,14 @@ export const compose = (row: EmployeeRow, records: EmployeeRecords = {}): Employ
   evaluations: records.evaluation ?? [],
 })
 
+/**
+ * What happened to a sign-in account after a save, shown above the page until dismissed. Never holds a temporary
+ * password: that is shown once by the page that created the account, and kept nowhere else.
+ */
+export type AccountNotice =
+  | { employeeId: string; fullName: string; email: string; kind: 'provision'; result: Exclude<AccountProvision, { status: 'created' }> }
+  | { employeeId: string; fullName: string; email: string; kind: 'disable'; result: AccountDisableOutcome }
+
 interface HrValue {
   employees: Employee[]
   holidays: Holiday[]
@@ -47,7 +55,14 @@ interface HrValue {
   reload: () => void
   /** Saves what changed between the stored employee and `next` (profile, then each changed record list). */
   saveEmployee: (next: Employee) => Promise<Employee>
-  createEmployee: (draft: Partial<Employee>) => Promise<Employee>
+  /** Creates the employee; the server then tries to create the sign-in account (see `account`). */
+  createEmployee: (draft: Partial<Employee>) => Promise<{ employee: Employee; account: AccountProvision }>
+  /** Creates a sign-in account for an employee without one. */
+  createAccount: (id: string) => Promise<AccountProvision>
+  /** Tries again to ask admins to disable (or no longer disable) the employee's sign-in account. */
+  retryDisableRequest: (id: string) => Promise<AccountDisableOutcome>
+  accountNotice: AccountNotice | null
+  showAccountNotice: (notice: AccountNotice | null) => void
   deleteEmployee: (id: string) => Promise<void>
   saveCalendar: (holidays: Holiday[], workingDays: WorkingDay[]) => Promise<void>
 }
@@ -76,6 +91,7 @@ export function HrProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+  const [accountNotice, setAccountNotice] = useState<AccountNotice | null>(null)
   const [attempt, setAttempt] = useState(0)
   const wanted = useRef(false)
   const [want, setWant] = useState(false)
@@ -157,8 +173,14 @@ export function HrProvider({ children }: { children: ReactNode }) {
         let latest: EmployeeRecords | undefined
         const core = coreOf(next)
         if (JSON.stringify(core) !== JSON.stringify(coreOf(current))) {
-          row = await api.updateEmployee(next.id, row.version, core)
+          const result = await api.updateEmployee(next.id, row.version, core)
+          row = result.employee
           put(row)
+          // Resigned or re-employed: say what happened to the sign-in account (nothing to say when the feature is off
+          // and the person came back).
+          const account = result.account
+          if (account && !(account.status === 'disabled' && account.action === 'withdraw'))
+            setAccountNotice({ employeeId: row.id, fullName: row.fullName, email: row.email, kind: 'disable', result: account })
         }
         const kinds = KIND_FIELDS.filter(([kind]) => (MEMBER_KINDS as readonly string[]).includes(kind) || (isAdmin && (ADMIN_KINDS as readonly string[]).includes(kind)))
         for (const [kind, field] of kinds) {
@@ -177,11 +199,34 @@ export function HrProvider({ children }: { children: ReactNode }) {
   const createEmployee = useCallback(
     (draft: Partial<Employee>) =>
       run(null, async () => {
-        const row = await api.createEmployee(coreOf(draft))
+        const { employee: row, account } = await api.createEmployee(coreOf(draft))
         put(row)
         const empty = Object.fromEntries(MEMBER_KINDS.map((k) => [k, []]))
         setRecords((all) => ({ ...all, [row.id]: empty }))
-        return compose(row, empty)
+        if (account.status !== 'created') setAccountNotice({ employeeId: row.id, fullName: row.fullName, email: row.email, kind: 'provision', result: account })
+        return { employee: compose(row, empty), account }
+      }),
+    [run, put],
+  )
+
+  const createAccount = useCallback(
+    (id: string) =>
+      run(id, async () => {
+        const { employee: row, account } = await api.createAccount(id)
+        put(row)
+        setAccountNotice(account.status === 'created' ? null : { employeeId: row.id, fullName: row.fullName, email: row.email, kind: 'provision', result: account })
+        return account
+      }),
+    [run, put],
+  )
+
+  const retryDisableRequest = useCallback(
+    (id: string) =>
+      run(id, async () => {
+        const { employee: row, account } = await api.retryDisableRequest(id)
+        put(row)
+        setAccountNotice({ employeeId: row.id, fullName: row.fullName, email: row.email, kind: 'disable', result: account })
+        return account
       }),
     [run, put],
   )
@@ -231,11 +276,15 @@ export function HrProvider({ children }: { children: ReactNode }) {
       reload,
       saveEmployee,
       createEmployee,
+      createAccount,
+      retryDisableRequest,
+      accountNotice,
+      showAccountNotice: setAccountNotice,
       deleteEmployee,
       saveCalendar,
       ensure,
     }),
-    [employees, calendar, rowsLoading, loading, error, rowsError, saving, message, reload, saveEmployee, createEmployee, deleteEmployee, saveCalendar, ensure],
+    [employees, calendar, rowsLoading, loading, error, rowsError, saving, message, reload, saveEmployee, createEmployee, createAccount, retryDisableRequest, accountNotice, deleteEmployee, saveCalendar, ensure],
   )
   return <HrContext.Provider value={value}>{children}</HrContext.Provider>
 }

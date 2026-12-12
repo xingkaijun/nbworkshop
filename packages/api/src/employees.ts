@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ADMIN_KINDS,
+  DISABLE_STATUSES,
   checkAttendance,
   MEMBER_KINDS,
   isAdminKind,
@@ -13,6 +14,7 @@ import {
   type OvertimeRecord,
   type RecordKind,
   type RecordKinds,
+  type DisableStatus,
 } from '@nbw/shared';
 import { audit, type FieldChange, type Principal } from './audit';
 import { tx, type Db } from './db';
@@ -44,6 +46,11 @@ const rowToEmployee = (r: Row): EmployeeRow => ({
   version: Number(r.version),
   updatedAt: String(r.updated_at),
   updatedBy: String(r.updated_by),
+  account: {
+    userId: String(r.auth_user_id ?? ''),
+    username: String(r.auth_username ?? ''),
+    disableStatus: (DISABLE_STATUSES as readonly string[]).includes(String(r.auth_disable_status ?? '')) ? (String(r.auth_disable_status ?? '') as DisableStatus) : '',
+  },
 });
 
 export function listEmployees(db: Db): EmployeeRow[] {
@@ -149,14 +156,15 @@ export function employeeChanges(before: EmployeeCore, after: EmployeeCore): Fiel
 
 const short = (text: string) => (text === '' ? '(empty)' : text.length > 40 ? text.slice(0, 39) + '…' : text);
 
-export function updateEmployee(db: Db, who: Principal, id: string, version: unknown, raw: unknown): EmployeeRow {
+/** Saves the employee; returns the saved row and the row as it was before (the same row when nothing changed). */
+export function updateEmployee(db: Db, who: Principal, id: string, version: unknown, raw: unknown): { employee: EmployeeRow; before: EmployeeRow } {
   if (!Number.isInteger(version)) throw new HttpProblem(428, 'version_required');
   const core = parseEmployeeCore(raw, id);
   return tx(db, () => {
     const current = getEmployee(db, id);
     if (current.version !== version) throw new HttpProblem(409, 'version_conflict');
     const changes = employeeChanges(current, core);
-    if (changes.length === 0) return current;
+    if (changes.length === 0) return { employee: current, before: current };
     // A changed employment period must still cover the leave and overtime on file (HR2's server rule).
     const leaves = readRecords(db, id, 'leave');
     const overtime = readRecords(db, id, 'overtime');
@@ -169,7 +177,7 @@ export function updateEmployee(db: Db, who: Principal, id: string, version: unkn
       summary: `Updated ${core.fullName}: ${changes.map((c) => `${c.field} ${short(c.before)} → ${short(c.after)}`).join('; ')}`,
       details: { changes },
     });
-    return getEmployee(db, id);
+    return { employee: getEmployee(db, id), before: current };
   });
 }
 

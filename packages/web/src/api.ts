@@ -1,4 +1,4 @@
-import type { AppRole, EmployeeRow, Holiday, ParticularsInput, PayrollRow, RecordKind, RecordKinds, ScheduleData, ShipParticulars, StoredFile, WorkingDay } from '@nbw/shared'
+import type { AccountDisableOutcome, AccountProvision, AppRole, EmployeeRow, Holiday, ParticularsInput, PayrollRow, RecordKind, RecordKinds, ScheduleData, ShipParticulars, StoredFile, WorkingDay } from '@nbw/shared'
 import { validateSchedule } from '@nbw/shared'
 export type { PayrollRow }
 
@@ -27,6 +27,8 @@ const MESSAGES: Record<string, string> = {
   unknown_particular: 'The page is out of date. Reload it and try again.',
   invalid_particular: 'One of the values is too long (2,000 characters at most).',
   invalid_custom_particular: 'Every added item needs a name.',
+  account_exists: 'This employee already has a sign-in account.',
+  no_disable_request: 'There is no request about this sign-in account to retry.',
 }
 
 export class ApiError extends Error {
@@ -147,11 +149,21 @@ export const api = {
   async employee(id: string, signal?: AbortSignal): Promise<{ employee: EmployeeRow; records: EmployeeRecords }> {
     return (await request(`/api/employees/${encodeURIComponent(id)}`, { signal })).json()
   },
-  async createEmployee(employee: Partial<EmployeeRow>): Promise<EmployeeRow> {
-    return ((await (await request('/api/employees', json('POST', { employee }))).json()) as { employee: EmployeeRow }).employee
+  /** Creates the employee, then (on the server) the sign-in account; the account result carries a one-time password. */
+  async createEmployee(employee: Partial<EmployeeRow>): Promise<{ employee: EmployeeRow; account: AccountProvision }> {
+    return (await request('/api/employees', json('POST', { employee }))).json()
   },
-  async updateEmployee(id: string, version: number, employee: Partial<EmployeeRow>): Promise<EmployeeRow> {
-    return ((await (await request(`/api/employees/${encodeURIComponent(id)}`, json('PUT', { version, employee }))).json()) as { employee: EmployeeRow }).employee
+  /** `account` is present when the status changed (resigned or re-employed) and the server told kjx-auth. */
+  async updateEmployee(id: string, version: number, employee: Partial<EmployeeRow>): Promise<{ employee: EmployeeRow; account?: AccountDisableOutcome }> {
+    return (await request(`/api/employees/${encodeURIComponent(id)}`, json('PUT', { version, employee }))).json()
+  },
+  /** Creates a sign-in account for an employee who has none linked. */
+  async createAccount(id: string): Promise<{ employee: EmployeeRow; account: AccountProvision }> {
+    return (await request(`/api/employees/${encodeURIComponent(id)}/account`, { method: 'POST' })).json()
+  },
+  /** Tries again to ask admins to disable (or no longer disable) the employee's sign-in account. */
+  async retryDisableRequest(id: string): Promise<{ employee: EmployeeRow; account: AccountDisableOutcome }> {
+    return (await request(`/api/employees/${encodeURIComponent(id)}/account/disable-request`, { method: 'POST' })).json()
   },
   async replaceRecords<K extends RecordKind>(id: string, kind: K, version: number, records: RecordKinds[K][]): Promise<{ employee: EmployeeRow; records: EmployeeRecords }> {
     return (await request(`/api/employees/${encodeURIComponent(id)}/records/${kind}`, json('PUT', { version, records }))).json()
