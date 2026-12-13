@@ -158,7 +158,35 @@ describe('attendance sheet (HR2 AttendanceView)', () => {
     expect(line.startsWith('"Zhang San",x,')).toBe(true)
     expect(line).toContain(',H,') // 19 June holiday
     expect(line).toContain(',x,½SL,x,')
-    expect(line.endsWith(',20.5,0,0,0.5,100%')).toBe(true) // 22 working days minus the holiday; half a day of sick leave
+    expect(line.endsWith(',20.5,0,0,0.5,100%,0')).toBe(true) // 22 working days minus the holiday; half a day of sick leave; no overtime
+  })
+
+  it('sets half or whole day overtime on weekends and holidays', () => {
+    const onUpdate = vi.fn().mockResolvedValue(true)
+    const holidays = [{ id: 'h', startDate: '2026-06-19', endDate: '2026-06-19', name: 'Dragon Boat' }]
+    const { rerender } = render(<AttendanceView employees={[employee()]} holidays={holidays} workingDays={[]} onUpdate={onUpdate} />)
+    fireEvent.change(screen.getByLabelText('Pick month'), { target: { value: '2026-06' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Zhang San, 2026-06-06: weekend, no overtime. Set overtime' }))
+    let menu = screen.getByRole('dialog', { name: 'Attendance for Zhang San · 2026-06-06' })
+    expect(within(menu).queryByRole('button', { name: /Annual leave/ })).not.toBeInTheDocument()
+    fireEvent.click(within(menu).getByRole('button', { name: /Half day overtime/ }))
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ overtime: [{ id: expect.any(String), date: '2026-06-06', days: 0.5, reason: '', status: 'Approved' }] }))
+
+    // The holiday menu names the holiday; a whole day keeps the existing record's id and reason.
+    const half = { id: 'o1', date: '2026-06-19', days: 0.5, reason: 'Sea trial', status: 'Approved' as const }
+    rerender(<AttendanceView employees={[employee({ overtime: [half] })]} holidays={holidays} workingDays={[]} onUpdate={onUpdate} />)
+    const cell = screen.getByRole('button', { name: 'Zhang San, 2026-06-19: holiday, 0.5 day overtime. Set overtime' })
+    expect(cell).toHaveTextContent('½OT')
+    fireEvent.click(cell)
+    menu = screen.getByRole('dialog', { name: 'Attendance for Zhang San · 2026-06-19' })
+    expect(menu).toHaveTextContent('Holiday: Dragon Boat')
+    expect(within(menu).getByRole('button', { name: /Half day overtime/ })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(menu).getByRole('button', { name: /Whole day overtime/ }))
+    expect(onUpdate.mock.lastCall![0].overtime).toEqual([{ ...half, days: 1 }])
+
+    fireEvent.click(cell)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /No overtime/ }))
+    expect(onUpdate.mock.lastCall![0].overtime).toEqual([])
   })
 })
 
