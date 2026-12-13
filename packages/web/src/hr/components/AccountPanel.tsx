@@ -3,8 +3,18 @@
 import { useEffect, useRef } from 'react'
 import { KeyRound } from 'lucide-react'
 import { DEFAULT_ACCOUNT_EMAIL_DOMAINS, usernameFromEmail, type AccountDisableOutcome, type AccountProvision, type EmployeeAccount } from '@nbw/shared'
+import { useSession } from '../../auth-context'
 import { CopyButton } from '../../components/CopyButton'
 import type { AccountNotice } from '../hr-data'
+
+/** The Auth sign-in page: the origin of the sign-out URL, which the server builds from KJX_AUTH_ORIGIN. Empty when it is not absolute. */
+const authSignInUrl = (logoutUrl: string): string => {
+  try {
+    return new URL(logoutUrl).origin + '/'
+  } catch {
+    return ''
+  }
+}
 
 /** Why kjx-auth did not do it, in words for the member who asked. */
 export function accountErrorText(error: string, username: string, domains: readonly string[] = DEFAULT_ACCOUNT_EMAIL_DOMAINS): string {
@@ -48,6 +58,15 @@ interface DialogProps {
 export function TempPasswordDialog({ fullName, username, tempPassword, linkSaved = true, onClose }: DialogProps) {
   const done = useRef<HTMLButtonElement>(null)
   useEffect(() => done.current?.focus({ preventScroll: true }), [])
+  const signInUrl = authSignInUrl(useSession().logoutUrl)
+  const field = { fontFamily: 'var(--hr-mono)', fontSize: 15, margin: '4px 0 0', overflowWrap: 'anywhere' } as const
+  const allText = [
+    `Sign-in account for ${fullName}`,
+    `Username: ${username}`,
+    `Temporary password: ${tempPassword}`,
+    ...(signInUrl ? [`Sign-in address: ${signInUrl}`] : []),
+    'Change the password at first sign-in.',
+  ].join('\n')
   return (
     <div className="modalOverlay">
       <div className="modalCard compact" role="dialog" aria-modal="true" aria-labelledby="account-created-title" aria-describedby="account-created-note">
@@ -63,16 +82,20 @@ export function TempPasswordDialog({ fullName, username, tempPassword, linkSaved
           <div className="modalGrid">
             <div className="full">
               <span className="fieldLabel">Username</span>
-              <p style={{ fontFamily: 'var(--hr-mono)', fontSize: 15, margin: '4px 0 0' }}>
-                {username} <CopyButton text={username} label="Copy username" />
-              </p>
+              <p style={field}>{username}</p>
             </div>
             <div className="full">
               <span className="fieldLabel">Temporary password</span>
-              <p style={{ fontFamily: 'var(--hr-mono)', fontSize: 15, margin: '4px 0 0', wordBreak: 'break-all' }} data-testid="temp-password">
-                {tempPassword} <CopyButton text={tempPassword} label="Copy temporary password" withText />
+              <p style={field} data-testid="temp-password">
+                {tempPassword}
               </p>
             </div>
+            {signInUrl && (
+              <div className="full">
+                <span className="fieldLabel">Sign-in address</span>
+                <p style={field}>{signInUrl}</p>
+              </div>
+            )}
           </div>
           <p id="account-created-note" className="alertBanner warning" style={{ marginTop: 14 }}>
             Shown only once. Tell the new colleague in person; they must change it at first sign-in. The account has NBINS inspector access; other
@@ -86,6 +109,7 @@ export function TempPasswordDialog({ fullName, username, tempPassword, linkSaved
           )}
         </div>
         <div className="modalActions">
+          <CopyButton text={allText} label="Copy account details" withText className="hr-btn ghost" />
           <button ref={done} type="button" className="nbins-button" onClick={onClose}>
             Done
           </button>
