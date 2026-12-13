@@ -539,6 +539,7 @@ button.att-cell:active { transform: scale(.92); transition-duration: .1s; }
 .att-cell.is-l { color: var(--hr-ink-2); background: var(--hr-well); }
 .att-cell.is-h { color: var(--hr-plum); background: var(--hr-plum-bg); }
 .att-cell.is-w { color: rgba(15,23,42,.28); font-weight: 400; }
+.att-cell.is-ot { color: var(--hr-info); background: var(--hr-info-bg); }
 .att-cell.is-out { background: repeating-linear-gradient(135deg, transparent 0 3px, rgba(15,23,42,.05) 3px 4px); }
 .att-table .att-sum { min-width: 36px; padding: 0 6px; font-family: var(--hr-mono); font-size: 11.5px; color: var(--hr-ink-2); }
 .att-table thead .att-sum, .att-table thead .att-rate-col { font-family: var(--hr-mono); font-size: 10px; letter-spacing: .12em; color: var(--hr-muted); }
