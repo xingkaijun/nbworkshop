@@ -161,6 +161,19 @@ describe('attendance sheet (HR2 AttendanceView)', () => {
     expect(line.endsWith(',20.5,0,0,0.5,100%,0')).toBe(true) // 22 working days minus the holiday; half a day of sick leave; no overtime
   })
 
+  it('filters the register by name', () => {
+    const people = [employee(), employee({ id: 'e2', fullName: 'Li Si' })]
+    render(<AttendanceView employees={people} holidays={[]} workingDays={[]} onUpdate={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Pick month'), { target: { value: '2026-06' } })
+    const board = () => document.querySelector('.att-board')!
+    expect(board()).toHaveTextContent('Zhang San')
+    fireEvent.change(screen.getByLabelText('Filter by name'), { target: { value: ' li ' } })
+    expect(board()).toHaveTextContent('Li Si')
+    expect(board()).not.toHaveTextContent('Zhang San')
+    fireEvent.change(screen.getByLabelText('Filter by name'), { target: { value: 'nobody' } })
+    expect(board()).toHaveTextContent('No one named “nobody” on the roster for this month.')
+  })
+
   it('sets half or whole day overtime on weekends and holidays', () => {
     const onUpdate = vi.fn().mockResolvedValue(true)
     const holidays = [{ id: 'h', startDate: '2026-06-19', endDate: '2026-06-19', name: 'Dragon Boat' }]

@@ -1,7 +1,7 @@
 // Ported from HR2 components/AttendanceView.tsx (same markup, classes and output; saves through the NB Workbench API).
 import React, { useState, useMemo } from 'react';
 import type { Employee, Holiday, WorkingDay } from '../types';
-import { Printer, Download } from 'lucide-react';
+import { Printer, Download, Search } from 'lucide-react';
 import { MonthToolbar } from './MonthToolbar';
 import { APP_LOGO_URL } from '../types';
 import { attendanceCsvName, employeeOverlapsMonth, isEffectiveOffDay, isEmployeeActiveOnDate, isHoliday, leaveHalvesOnDate, toLocalDateString, type DayHalf, type LeaveRecord } from '@nbw/shared';
@@ -55,6 +55,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
   const [selectedProject, setSelectedProject] = useState<string>('All');
+  const [nameQuery, setNameQuery] = useState('');
 
   const [picker, setPicker] = useState<PickerState | null>(null);
   const projects = useMemo(() => {
@@ -63,11 +64,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
   }, [employees]);
 
   const filteredEmployees = useMemo(() => {
+    const query = nameQuery.trim().toLocaleLowerCase();
     return employees.filter(employee => {
       const matchProject = selectedProject === 'All' || employee.projectId === selectedProject;
-      return matchProject && employeeOverlapsMonth(employee, selectedMonth);
+      const matchName = !query || employee.fullName.toLocaleLowerCase().includes(query);
+      return matchProject && matchName && employeeOverlapsMonth(employee, selectedMonth);
     });
-  }, [employees, selectedProject, selectedMonth]);
+  }, [employees, selectedProject, selectedMonth, nameQuery]);
 
   const daysInMonth = useMemo(() => {
     const [year, month] = selectedMonth.split('-').map(Number);
@@ -264,6 +267,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
         project={selectedProject}
         onProject={setSelectedProject}
         actions={<>
+          <div className="hr-search" style={{ width: 220 }}>
+            <Search />
+            <input type="search" placeholder="Filter by name…" aria-label="Filter by name" value={nameQuery} onChange={e => setNameQuery(e.target.value)} />
+          </div>
           <button onClick={handleExportCSV} className="hr-btn ghost"><Download /> Export CSV</button>
           <button onClick={handlePrint} className="hr-btn"><Printer /> Print</button>
         </>}
@@ -388,7 +395,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ employees, holid
                 </tr>
               ))}
               {rows.length === 0 && (
-                <tr><td colSpan={daysInMonth + 7} className="att-empty">No one on the roster for this month.</td></tr>
+                <tr><td colSpan={daysInMonth + 7} className="att-empty">{nameQuery.trim() ? `No one named “${nameQuery.trim()}” on the roster for this month.` : 'No one on the roster for this month.'}</td></tr>
               )}
             </tbody>
           </table>
