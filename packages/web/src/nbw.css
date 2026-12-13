@@ -129,6 +129,7 @@ html, body, #root { min-height: 100%; }
 .nbw .copy-button.is-done { color: var(--pr-accent); background: var(--pr-accent-soft); }
 .nbw .copy-button.is-failed { color: var(--pr-bad); }
 .nbw .copy-button.button { width: auto; height: auto; padding: 0 14px; }
+.nbw .copy-button.hr-btn { width: auto; height: 38px; padding: 0 16px; border-radius: 999px; white-space: nowrap; }
 .nbw .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ------------------------------------------------------------ ship particulars */
