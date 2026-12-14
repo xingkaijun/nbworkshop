@@ -73,15 +73,15 @@ export const SchedulePage = ({
     saveUiPrefs(patch)
   }
   const today = todayIso()
+  const expanded = useMemo(() => new Set(prefs.scheduleExpanded), [prefs.scheduleExpanded])
+  const showHistory = prefs.scheduleShowHistory
   // "Current window": start the axis at the first day of last month, so history doesn't eat the screen.
   const range = useMemo(() => {
-    if (!prefs.scheduleWindowOnly) return fullRange
+    if (!prefs.scheduleWindowOnly || showHistory) return fullRange
     const windowStart = `${addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7)}-01`
     if (windowStart <= fullRange.start || windowStart >= fullRange.end) return fullRange
     return { start: windowStart, end: fullRange.end, totalDays: inclusiveDays(windowStart, fullRange.end) }
-  }, [fullRange, prefs.scheduleWindowOnly, today])
-  const expanded = useMemo(() => new Set(prefs.scheduleExpanded), [prefs.scheduleExpanded])
-  const showHistory = prefs.scheduleShowHistory
+  }, [fullRange, prefs.scheduleWindowOnly, showHistory, today])
   const { data, setProjectActive, setAllProjectsActive, reorderProjects } = useApp()
   const { scrubDate, resetScrub } = useScrub()
   const [zoom, setZoomState] = useState<TimelineZoom>(() => loadUiPrefs().scheduleZoom)
