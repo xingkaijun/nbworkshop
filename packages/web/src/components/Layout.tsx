@@ -1,4 +1,5 @@
-import { Activity, CalendarCheck, CalendarCog, CalendarDays, ClipboardList, DollarSign, FileText, LogOut, Ship, ShieldCheck, Users } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Activity, CalendarCheck, CalendarCog, CalendarDays, ChevronDown, ClipboardList, DollarSign, FileText, LogOut, Ship, Users } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useApp } from '../board/state/AppContext'
 import { clearSnapshots } from '../board/utils/snapshots'
@@ -22,8 +23,36 @@ export function Layout() {
   const session = useSession()
   const { save } = useApp()
   const { pathname } = useLocation()
+  const [accountOpen, setAccountOpen] = useState(false)
+  const accountRef = useRef<HTMLDivElement>(null)
+  const accountButtonRef = useRef<HTMLButtonElement>(null)
+  const accountMenuId = useId()
+
+  // Close the account menu on a click outside, on Escape and on navigation.
+  useEffect(() => {
+    if (!accountOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!accountRef.current?.contains(event.target as Node)) setAccountOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setAccountOpen(false)
+      accountButtonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [accountOpen])
+  useEffect(() => setAccountOpen(false), [pathname])
+
+  const name = session.user.name
+  const role = session.user.role === 'admin' ? 'Admin' : 'Member'
 
   const logout = () => {
+    setAccountOpen(false)
     const unsaved = save.state === 'pending' || save.state === 'saving' || save.state === 'conflict' || save.state === 'error'
     if (!window.confirm(unsaved ? 'Some board changes are not saved yet. Sign out anyway?' : 'Sign out?')) return
     const target = new URL(session.logoutUrl, location.origin)
@@ -40,7 +69,7 @@ export function Layout() {
           <span className="nbw-logo"><img src="/pg-logo.jpg" alt="PG" /></span>
           <span className="nbw-brand-text">
             <span className="nbw-brand-title">NB<span>Workbench</span></span>
-            <span className="nbw-brand-sub">Newbuilding site teams</span>
+            <span className="nbw-brand-sub">Technical Intelligence System</span>
           </span>
         </Link>
         <nav className="nbw-nav" aria-label="Main navigation">
@@ -52,11 +81,36 @@ export function Layout() {
           ))}
         </nav>
         <div className="nbw-tools">
-          <span className="nbw-chip" title={session.user.name}>
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>{session.user.name} · {session.user.role === 'admin' ? 'Admin' : 'Member'}</span>
-          </span>
-          <button type="button" className="nbw-chip" onClick={logout} title="Sign out" aria-label="Sign out"><LogOut size={14} /></button>
+          <div
+            ref={accountRef}
+            className="nbw-account"
+            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setAccountOpen(false) }}
+          >
+            <button
+              ref={accountButtonRef}
+              type="button"
+              className="nbw-account-chip"
+              aria-label={`Account: ${name} · ${role}`}
+              aria-controls={accountMenuId}
+              aria-expanded={accountOpen}
+              title={`${name} · ${role}`}
+              onClick={() => setAccountOpen((open) => !open)}
+            >
+              <span className="nbw-avatar" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</span>
+              <span className="nbw-account-name">{name}</span>
+              <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+            <div id={accountMenuId} className="nbw-account-menu" hidden={!accountOpen}>
+              <div className="nbw-account-menu-head">
+                <strong>{name}</strong>
+                <span>{role}</span>
+              </div>
+              <button type="button" className="nbw-account-menu-item" onClick={logout}>
+                <LogOut size={15} strokeWidth={2.2} aria-hidden="true" />
+                Sign out
+              </button>
+            </div>
+          </div>
         </div>
       </header>
       <main className="nbw-main"><Outlet /></main>

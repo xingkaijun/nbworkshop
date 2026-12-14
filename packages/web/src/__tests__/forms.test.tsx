@@ -213,6 +213,9 @@ describe('forms & pages fixes', () => {
       const brandLink = screen.getByRole('link', { name: 'NB Workbench home' })
       expect(brandLink).toHaveAttribute('href', '/board')
 
+      // Sign out lives in the account menu, which opens from the name chip.
+      expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /^Account:/ }))
       fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
       expect(mockClearSnapshots).toHaveBeenCalledTimes(1)
       expect(assignMock).toHaveBeenCalledWith('http://localhost:3000/logout')
