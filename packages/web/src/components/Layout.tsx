@@ -28,7 +28,7 @@ export function Layout() {
   const accountButtonRef = useRef<HTMLButtonElement>(null)
   const accountMenuId = useId()
 
-  // Close the account menu on a click outside, on Escape and on navigation.
+  // Close the account menu on a click outside (which covers clicking a nav link) and on Escape.
   useEffect(() => {
     if (!accountOpen) return
     const onPointerDown = (event: PointerEvent) => {
@@ -46,7 +46,6 @@ export function Layout() {
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [accountOpen])
-  useEffect(() => setAccountOpen(false), [pathname])
 
   const name = session.user.name
   const role = session.user.role === 'admin' ? 'Admin' : 'Member'
