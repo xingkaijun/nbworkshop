@@ -92,6 +92,15 @@ html, body, #root { min-height: 100%; }
 .nbw .ships-project .people-table-wrap { border: 0; border-radius: 0; box-shadow: none; }
 .nbw .ships-row-actions { white-space: nowrap; text-align: right; }
 .nbw .ships-row-actions .mini-action-button { margin-left: 6px; }
+.nbw .ships-project .people-table { table-layout: fixed; }
+.nbw .ships-project .people-table th:nth-child(1) { width: 90px; }
+.nbw .ships-project .people-table th:nth-child(2) { width: 190px; }
+.nbw .ships-project .people-table th:nth-child(3),
+.nbw .ships-project .people-table th:nth-child(4),
+.nbw .ships-project .people-table th:nth-child(5),
+.nbw .ships-project .people-table th:nth-child(6),
+.nbw .ships-project .people-table th:nth-child(7) { width: 90px; }
+.nbw .ships-project .people-table th:nth-child(8) { width: 110px; }
 .nbw .is-clickable { cursor: pointer; }
 .nbw .is-clickable:hover td { background: var(--pr-accent-soft); }
 .nbw .link-button { border: 0; background: none; padding: 0; color: inherit; cursor: pointer; text-align: left; }
