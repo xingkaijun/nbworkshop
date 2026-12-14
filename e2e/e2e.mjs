@@ -112,8 +112,13 @@ const until = async (fn, timeout = 12000) => {
   await page.getByRole('button', { name: 'Apply import' }).click();
   await page.getByRole('heading', { name: 'LNG' }).waitFor();
   await saved(page);
+  // The visible "Saved" label can still be from the preceding edit while autosave is scheduled.
+  const imported = await until(async () => {
+    const snapshot = await json(tokens.admin, '/api/board');
+    return snapshot.projects.length === 2 && snapshot.ships.length === 3;
+  });
   let board = await json(tokens.admin, '/api/board');
-  check('ships saved on the server', board.projects.length === 2 && board.ships.length === 3, `projects=${board.projects.length} ships=${board.ships.length}`);
+  check('ships saved on the server', imported, `projects=${board.projects.length} ships=${board.ships.length}`);
   await page.screenshot({ path: `${shots}/ships.png` });
 
   // Delete a ship, then undo it.
