@@ -372,23 +372,20 @@ export default function ShipsPage() {
   const today = todayIso()
   const projects = useMemo(() => [...data.projects].sort((a, b) => a.order - b.order), [data.projects])
   const shipsOf = (projectId: string) => data.ships.filter((s) => s.projectId === projectId).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.order - b.order)
-  
-  // Check if a project is fully completed: all ships have deliveryDate < today
-  const isProjectCompleted = (projectId: string): boolean => {
-    const ships = shipsOf(projectId)
-    return ships.length > 0 && ships.every((ship) => ship.deliveryDate < today)
-  }
-  
-  // Sort projects: in progress first, completed last
+
+  // Sort projects: in progress first, completed last.
+  // A project is completed when every one of its ships has deliveryDate < today.
   const sortedProjects = useMemo(() => {
     const inProgress: typeof projects = []
     const completed: typeof projects = []
-    projects.forEach((project) => {
-      if (isProjectCompleted(project.id)) completed.push(project)
+    for (const project of projects) {
+      const ships = data.ships.filter((s) => s.projectId === project.id)
+      const isDone = ships.length > 0 && ships.every((s) => s.deliveryDate < today)
+      if (isDone) completed.push(project)
       else inProgress.push(project)
-    })
+    }
     return [...inProgress, ...completed]
-  }, [projects, today])
+  }, [projects, data.ships, today])
   
   // 数据加载中或加载失败时禁用写入操作，避免基于空数据误建项目或导入
   const isLoading = save.state === 'loading'
@@ -449,7 +446,7 @@ export default function ShipsPage() {
           const ships = shipsOf(project.id)
           const table = ships.length ? milestoneTable(project, ships, shipNames, today) : null
           const isCollapsed = collapsedProjects.has(project.id)
-          const completed = isProjectCompleted(project.id)
+          const completed = ships.length > 0 && ships.every((s) => s.deliveryDate < today)
           return (
             <section className={`ships-project ${isCollapsed ? 'is-collapsed' : ''} ${completed ? 'is-completed' : ''}`} key={project.id} style={{ ['--project-color' as string]: project.color }}>
               <header className="ships-project-head" onClick={() => toggleProjectCollapse(project.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && toggleProjectCollapse(project.id)} aria-expanded={!isCollapsed}>
