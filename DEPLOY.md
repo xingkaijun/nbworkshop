@@ -198,3 +198,36 @@ NBINS 在本机调用 `http://127.0.0.1:8791/api/service/ship-milestones?hull=H2
   用户令牌(`X-Auth-Token`)在这里无效,服务令牌在其他路径也无效。只支持 GET。
 - **Auth 管理员**要给 NBINS 的服务客户端加 scope `ships:read`,并允许 audience `nbworkshop`。
 - 公网站点的 nginx 对 `/api/service/` 一律返回 404(见 `deploy/nginx/nbworkshop.example.conf`),这个接口只能在本机直接访问。
+
+## 8. 自动部署(GitHub Actions)
+
+`main` 上 CI 通过后,`.github/workflows/deploy.yml` 会在 Actions 里构建,把 `packages/api/dist` 和 `packages/web/dist`
+rsync 到服务器的 `/opt/nbworkshop-staging`,再运行 `sudo /usr/local/bin/nbworkshop-deploy` 换上新文件并重启服务。
+`nbworkshop` 用户写不了 `/opt/nbworkshop`,所以要先由 root 做一次下面的准备。
+
+仓库 Secrets:`DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_USER`(`nbworkshop`)、`DEPLOY_KEY`(私钥)。
+
+一次性准备(root):
+
+```bash
+install -d -m 755 -o nbworkshop -g nbworkshop /opt/nbworkshop-staging
+
+cat > /usr/local/bin/nbworkshop-deploy << 'EOF'
+#!/bin/bash
+set -euo pipefail
+rsync -a --delete /opt/nbworkshop-staging/packages/api/dist/ /opt/nbworkshop/packages/api/dist/
+rsync -a --delete /opt/nbworkshop-staging/packages/web/dist/ /opt/nbworkshop/packages/web/dist/
+systemctl restart nbworkshop
+echo "Deployed $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+EOF
+chown root:root /usr/local/bin/nbworkshop-deploy
+chmod 755 /usr/local/bin/nbworkshop-deploy
+
+echo 'nbworkshop ALL=(root) NOPASSWD: /usr/local/bin/nbworkshop-deploy' > /etc/sudoers.d/nbworkshop
+chmod 440 /etc/sudoers.d/nbworkshop
+visudo -cf /etc/sudoers.d/nbworkshop
+```
+
+检查(用 nbworkshop 用户):`test -w /opt/nbworkshop-staging && sudo -n -l /usr/local/bin/nbworkshop-deploy`。
+
+自动部署只换 `dist`,不动 `node_modules`。依赖(`pnpm-lock.yaml`)有变化时,要在服务器上手动 `pnpm install --frozen-lockfile`。

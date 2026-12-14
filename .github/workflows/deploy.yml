@@ -39,10 +39,15 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -p ${{ secrets.DEPLOY_PORT }} ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts 2>/dev/null
           SSH="ssh -p ${{ secrets.DEPLOY_PORT }} -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes"
-          rsync -az --delete -e "$SSH" \
+          # The staging root is created once by root (see DEPLOY.md); nbworkshop cannot create folders in /opt.
+          $SSH ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
+            'test -d /opt/nbworkshop-staging -a -w /opt/nbworkshop-staging || { echo "::error::/opt/nbworkshop-staging is missing or not writable by nbworkshop. Run the one-time root setup in DEPLOY.md."; exit 1; }
+             test -x /usr/local/bin/nbworkshop-deploy || { echo "::error::/usr/local/bin/nbworkshop-deploy is missing. Run the one-time root setup in DEPLOY.md."; exit 1; }'
+          # --mkpath creates packages/api/dist and packages/web/dist under the staging root if needed.
+          rsync -az --mkpath --delete -e "$SSH" \
             packages/api/dist/ \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/opt/nbworkshop-staging/packages/api/dist/
-          rsync -az --delete -e "$SSH" \
+          rsync -az --mkpath --delete -e "$SSH" \
             packages/web/dist/ \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/opt/nbworkshop-staging/packages/web/dist/
 
