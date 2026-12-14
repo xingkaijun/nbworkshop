@@ -57,6 +57,30 @@ const until = async (fn, timeout = 12000) => {
   check('lands on the board', await page.getByRole('link', { name: 'Board' }).first().isVisible());
   check('banner shows name and role', await page.getByText('Alice Admin · Admin').isVisible());
 
+  // Check both density breakpoints and the narrow two-row banner.
+  for (const width of [2048, 1661, 1600, 1501, 1500, 1024, 901, 900, 760]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const layout = await page.locator('.nbw-banner').evaluate((banner) => {
+      const bounds = (selector) => banner.querySelector(selector).getBoundingClientRect();
+      const brand = bounds('.nbw-brand');
+      const nav = bounds('.nbw-nav');
+      const tools = bounds('.nbw-tools');
+      const frame = banner.getBoundingClientRect();
+      return {
+        offset: Math.abs((nav.left + nav.right - frame.left - frame.right) / 2),
+        fits: nav.left >= frame.left && nav.right <= frame.right && nav.bottom <= frame.bottom,
+        separated: (brand.right <= nav.left && nav.right <= tools.left) ||
+          (Math.max(brand.bottom, tools.bottom) <= nav.top && brand.right <= tools.left),
+      };
+    });
+    check(`banner navigation centered and clear at ${width}px`, layout.offset <= 1 && layout.fits && layout.separated,
+      JSON.stringify(layout));
+    check(`all nine navigation links still named at ${width}px`,
+      await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link').count() === 9 &&
+      await page.getByRole('link', { name: 'Payroll', exact: true }).isVisible());
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
+
   await page.getByRole('link', { name: 'Ships' }).click();
   await page.getByRole('heading', { name: /No projects yet/ }).waitFor();
   await page.getByRole('button', { name: 'New project' }).click();

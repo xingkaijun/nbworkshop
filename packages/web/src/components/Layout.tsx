@@ -45,7 +45,7 @@ export function Layout() {
         </Link>
         <nav className="nbw-nav" aria-label="Main navigation">
           {NAV.filter((item) => !item.adminOnly || session.user.role === 'admin').map(({ to, label, icon: Icon, also }) => (
-            <NavLink key={to} to={to} title={label} className={({ isActive }) => (isActive || also?.some((p) => pathname.startsWith(p)) ? 'is-active' : '')}>
+            <NavLink key={to} to={to} title={label} aria-label={label} className={({ isActive }) => (isActive || also?.some((p) => pathname.startsWith(p)) ? 'is-active' : '')}>
               <Icon size={14} strokeWidth={2.4} aria-hidden="true" />
               <span>{label}</span>
             </NavLink>
