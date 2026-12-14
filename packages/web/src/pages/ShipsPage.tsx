@@ -368,9 +368,28 @@ export default function ShipsPage() {
   const session = useSession()
   const [shipNames, setShipNames] = useShipNames()
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(new Set())
   const today = todayIso()
   const projects = useMemo(() => [...data.projects].sort((a, b) => a.order - b.order), [data.projects])
   const shipsOf = (projectId: string) => data.ships.filter((s) => s.projectId === projectId).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.order - b.order)
+  
+  // Check if a project is fully completed: all ships have deliveryDate < today
+  const isProjectCompleted = (projectId: string): boolean => {
+    const ships = shipsOf(projectId)
+    return ships.length > 0 && ships.every((ship) => ship.deliveryDate < today)
+  }
+  
+  // Sort projects: in progress first, completed last
+  const sortedProjects = useMemo(() => {
+    const inProgress: typeof projects = []
+    const completed: typeof projects = []
+    projects.forEach((project) => {
+      if (isProjectCompleted(project.id)) completed.push(project)
+      else inProgress.push(project)
+    })
+    return [...inProgress, ...completed]
+  }, [projects, today])
+  
   // 数据加载中或加载失败时禁用写入操作，避免基于空数据误建项目或导入
   const isLoading = save.state === 'loading'
   const isLoadError = save.state === 'load-error'
@@ -384,6 +403,15 @@ export default function ShipsPage() {
   }
   const removeShip = (ship: Ship) => {
     if (window.confirm(`Delete ship ${ship.hullNumber}? Assignments stay with the project. You can undo this with the Undo button.`)) deleteShip(ship.id)
+  }
+  
+  const toggleProjectCollapse = (projectId: string) => {
+    setCollapsedProjects((prev) => {
+      const next = new Set(prev)
+      if (next.has(projectId)) next.delete(projectId)
+      else next.add(projectId)
+      return next
+    })
   }
 
   return (
@@ -417,48 +445,55 @@ export default function ShipsPage() {
           </div>
         </div>
       ) : (
-        projects.map((project) => {
+        sortedProjects.map((project) => {
           const ships = shipsOf(project.id)
           const table = ships.length ? milestoneTable(project, ships, shipNames, today) : null
+          const isCollapsed = collapsedProjects.has(project.id)
+          const completed = isProjectCompleted(project.id)
           return (
-            <section className="ships-project" key={project.id} style={{ ['--project-color' as string]: project.color }}>
-              <header className="ships-project-head">
+            <section className={`ships-project ${isCollapsed ? 'is-collapsed' : ''} ${completed ? 'is-completed' : ''}`} key={project.id} style={{ ['--project-color' as string]: project.color }}>
+              <header className="ships-project-head" onClick={() => toggleProjectCollapse(project.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && toggleProjectCollapse(project.id)} aria-expanded={!isCollapsed}>
+                <ChevronRight className="ships-collapse-icon" size={18} />
                 <span className="project-dot" style={{ background: project.color }} />
                 <h2>{project.name}</h2>
-                <small>{ships.length} {ships.length === 1 ? 'ship' : 'ships'}{project.active ? '' : ' · hidden on the board'}</small>
-                <div className="ships-actions">
+                <small>{ships.length} {ships.length === 1 ? 'ship' : 'ships'}{project.active ? '' : ' · hidden on the board'}{completed ? ' · completed' : ''}</small>
+                <div className="ships-actions" onClick={(e) => e.stopPropagation()}>
                   {table && <CopyButton text={table.text} html={table.html} label={`Copy the ${project.name} milestone table`} withText className="mini-action-button" />}
                   <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'ship', projectId: project.id })}><Plus size={12} />Ship</button>
                   <button className="mini-action-button" type="button" onClick={() => setDialog({ kind: 'project', project })}><Pencil size={12} />Edit</button>
                   <button className="mini-action-button" type="button" onClick={() => removeProject(project)} aria-label={`Delete project ${project.name}`}><Trash2 size={12} />Delete</button>
                 </div>
               </header>
-              {ships.length === 0 ? (
-                <div className="table-empty">No ships in this project yet.</div>
-              ) : (
-                <div className="people-table-wrap">
-                  <table className="people-table">
-                    <thead><tr><th>Hull no.</th><th>Ship name</th>{MILESTONES.map(([, label]) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
-                    <tbody>
-                      {ships.map((ship) => editingId === ship.id ? (
-                        <ShipEditRow key={ship.id} ship={ship} name={shipNames[ship.id] ?? ''} canEditName={session.canEditParticulars} setNames={setShipNames} onClose={() => setEditingId(null)} />
-                      ) : (
-                        <tr key={ship.id}>
-                          <td><Link className="hull-link" to={`/ships/${encodeURIComponent(ship.id)}`} title={`Open ${ship.hullNumber} particulars`}><strong>{ship.hullNumber}</strong><ChevronRight size={13} aria-hidden="true" /></Link></td>
-                          <td className={shipNames[ship.id] ? 'ship-name-cell' : 'ship-name-cell is-empty'}>{shipNames[ship.id] ?? '—'}</td>
-                          {MILESTONES.map(([key]) => {
-                            const fill = dateFill(ship[key], today)
-                            return <td key={key} className="numeric-cell" style={fill ? { background: fill } : undefined}>{ship[key] ? formatDate(ship[key]!) : '\u2014'}</td>
-                          })}
-                          <td className="ships-row-actions">
-                            <button className="mini-action-button" type="button" onClick={() => setEditingId(ship.id)} aria-label={`Edit ${ship.hullNumber}`}><Pencil size={12} />Edit</button>
-                            <button className="mini-action-button" type="button" onClick={() => removeShip(ship)} aria-label={`Delete ${ship.hullNumber}`}><Trash2 size={12} />Delete</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              {!isCollapsed && (
+                <>
+                  {ships.length === 0 ? (
+                    <div className="table-empty">No ships in this project yet.</div>
+                  ) : (
+                    <div className="people-table-wrap">
+                      <table className="people-table">
+                        <thead><tr><th>Hull no.</th><th>Ship name</th>{MILESTONES.map(([, label]) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
+                        <tbody>
+                          {ships.map((ship) => editingId === ship.id ? (
+                            <ShipEditRow key={ship.id} ship={ship} name={shipNames[ship.id] ?? ''} canEditName={session.canEditParticulars} setNames={setShipNames} onClose={() => setEditingId(null)} />
+                          ) : (
+                            <tr key={ship.id}>
+                              <td><Link className="hull-link" to={`/ships/${encodeURIComponent(ship.id)}`} title={`Open ${ship.hullNumber} particulars`}><strong>{ship.hullNumber}</strong><ChevronRight size={13} aria-hidden="true" /></Link></td>
+                              <td className={shipNames[ship.id] ? 'ship-name-cell' : 'ship-name-cell is-empty'}>{shipNames[ship.id] ?? '—'}</td>
+                              {MILESTONES.map(([key]) => {
+                                const fill = dateFill(ship[key], today)
+                                return <td key={key} className="numeric-cell" style={fill ? { background: fill } : undefined}>{ship[key] ? formatDate(ship[key]!) : '\u2014'}</td>
+                              })}
+                              <td className="ships-row-actions">
+                                <button className="mini-action-button" type="button" onClick={() => setEditingId(ship.id)} aria-label={`Edit ${ship.hullNumber}`}><Pencil size={12} />Edit</button>
+                                <button className="mini-action-button" type="button" onClick={() => removeShip(ship)} aria-label={`Delete ${ship.hullNumber}`}><Trash2 size={12} />Delete</button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           )
