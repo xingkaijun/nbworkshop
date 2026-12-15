@@ -118,11 +118,13 @@ systemctl start nbworkshop
 把演练日期和结果记下来。单条误改不需要整库恢复:Activity 页里员工资料、请假/合同等记录、节假日日历和船舶资料的修改都可以点
 **Previous values**,看到改之前的值(身份证号、护照号只保留后四位;薪资和评估仍不记数值),照着改回去。
 
-## 5. 第 2 期(人事)
+## 5. 人事(原 HR2)
 
 Directory(卡片 + 员工抽屉)、Attendance(考勤表)、Yearly(年历)、Contracts(合同生成)、Payroll(工资表,仅管理员)、节假日日历都已在 NB Workbench 里,
 做法与 HR2 相同。合同、请假、加班可以修改,服务器按 HR2 的规则检查(不能超出在职期间、已批准请假不能重叠、每天加班不超过 1 天)。
 工资表在服务器上计算,接口只对管理员开放。HR2 的 WebDAV 同步/备份和浏览器端加密不再需要(数据在服务器上,用第 4 节的备份)。
+管理员可在 Holidays 页导出全部人事数据(`GET /api/hr/export`,HR2 备份格式的 JSON,含薪资和评估,不含简历等文件),
+导出会记入 Activity;用 `import-hr2 <file> --force` 读回。HR2 的下线步骤见 docs/GO-LIVE.zh-CN.md 第 12、13 步。
 
 ## 6. 登录账号(kjx-auth 服务接口)
 

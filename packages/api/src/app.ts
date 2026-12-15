@@ -23,6 +23,7 @@ import {
 } from './employees';
 import { computePayroll, deleteEmployeeFile, deleteTemplate, insertFile, listFiles, readCalendar, readFile, resumeHref, writeCalendar } from './hr';
 import { HttpProblem } from './errors';
+import { exportHr2 } from './import';
 import { createKjxAccounts, type KjxAccounts } from './kjx-accounts';
 import { readParticulars, readShipNames, writeParticulars } from './particulars';
 
@@ -337,6 +338,15 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
     const month = c.req.query('month');
     if (!isValidMonth(month)) throw new HttpProblem(400, 'invalid_month');
     return c.json({ month, rows: computePayroll(db, month) });
+  });
+
+  // HR2's "Export Data to JSON": the whole HR dataset, readable by `import-hr2 --force`. Admin only (salary, evaluations).
+  app.get('/api/hr/export', (c) => {
+    const user = c.get('user');
+    if (!can(user.role, 'hr.export')) throw new HttpProblem(403, 'admin_required');
+    const data = exportHr2(db, user);
+    c.header('Content-Disposition', `attachment; filename="nbworkshop-hr-${data.exportedAt.slice(0, 10)}.json"`);
+    return c.json(data);
   });
 
   app.get('/api/employees/:id/files', (c) => {

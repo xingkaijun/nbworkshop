@@ -3,7 +3,7 @@
 新造船现场团队管理:员工档案、人员调配看板、船期录入和变更记录,在一个应用里。
 由 HR2 与 Shipyard Resource Board(`project_resources`)合并而来,前端沿用 nbins 的风格,登录接入 kjx-auth。
 
-## 现在有什么(第 1 期)
+## 现在有什么
 
 | 页面 | 内容 |
 |---|---|
@@ -16,8 +16,10 @@
 | Payroll | 月度工资表(仅管理员,服务器计算),A3 打印 |
 | Activity | 谁在什么时候改了什么,员工资料记改前改后的值(证件号只记后四位),整组替换的记录存一份旧版本;薪资、评估只记“有改动”,不记数值 |
 
-第 2 期(人事)的页面从 HR2 移植,外观与 HR2 一致:HR2 的样式表(Tailwind + index.css + theme.css)原样放在
-`packages/web/src/hr/styles`,构建时限定在 `.hr2` 之下,不影响其他页面。到期提醒等在第 3 期。迁移验收完成前不要下线 HR2。
+人事页面从 HR2 移植,外观与 HR2 一致:HR2 的样式表(Tailwind + index.css + theme.css)原样放在
+`packages/web/src/hr/styles`,构建时限定在 `.hr2` 之下,不影响其他页面。HR2 的功能都已在这里(对照表见
+[GO-LIVE 第 12 步](docs/GO-LIVE.zh-CN.md)),目标是尽快下线 HR2:核对数据后按 GO-LIVE 第 13 步关闭。
+管理员可以在 Holidays 页把全部人事数据导出为 HR2 备份格式的 JSON,`cli.mjs import-hr2 <file> --force` 可以读回。
 
 ## 两级权限
 

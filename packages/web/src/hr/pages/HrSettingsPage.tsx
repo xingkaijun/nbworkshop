@@ -1,14 +1,22 @@
 // Holidays and make-up working days, ported from the calendar part of HR2's Settings view (App.tsx).
-// HR2's WebDAV, backup and encryption settings are not needed: NB Workbench keeps its data on the server.
+// HR2's WebDAV sync and encryption settings are not needed: NB Workbench keeps its data on the server. HR2's
+// "Export Data to JSON" stays, for admins; restoring goes through `cli.mjs import-hr2 --force` on the server.
 import { useState } from 'react'
-import { Calendar, Filter, Globe, Plus, Trash2, X } from 'lucide-react'
-import { CALENDAR_PRESETS } from '@nbw/shared'
+import { Calendar, Database, Download, Filter, Globe, Plus, Trash2, X } from 'lucide-react'
+import { CALENDAR_PRESETS, can } from '@nbw/shared'
+import { api } from '../../api'
+import { useSession } from '../../auth-context'
 import { HrPage, SaveBanner } from '../components/HrPage'
 import { useHr } from '../hr-data'
 import { Role, type Holiday, type WorkingDay } from '../types'
+import { downloadBlob } from '../utils/download'
 
 export default function HrSettingsPage() {
   const hr = useHr()
+  const session = useSession()
+  const canExport = can(session.user.role, 'hr.export')
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const { holidays, workingDays } = hr
   const currentUserRole = Role.OPERATOR as Role
   const canEdit = !hr.saving
@@ -65,6 +73,19 @@ export default function HrSettingsPage() {
     }
   }
 
+  const handleExport = async () => {
+    setExporting(true)
+    setExportError('')
+    try {
+      const { blob, filename } = await api.hrExport()
+      downloadBlob(blob, filename)
+    } catch (error) {
+      setExportError(`Export failed: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const filteredHolidays = holidays.filter((h) => h.startDate <= `${settingsYear}-12-31` && h.endDate >= `${settingsYear}-01-01`)
   const filteredWorkingDays = workingDays.filter((w) => w.date.startsWith(String(settingsYear)))
 
@@ -72,6 +93,23 @@ export default function HrSettingsPage() {
     <HrPage view="settings" banner={<SaveBanner saving={hr.saving} message={hr.message} onDismiss={hr.clearMessage} />}>
       {hr.error && <p role="alert" className="alertBanner danger">{hr.error}</p>}
       <div className="space-y-6 st-view">
+          {canExport && (
+            <div className="sectionCard rounded-3xl p-6">
+              <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2 mb-2">
+                <Database className="w-5 h-5 text-orange-600" /> Export HR data
+              </h2>
+              <p className="text-sm text-slate-500 mb-4">
+                Downloads every employee with contracts, leave, overtime, project history, remarks, salary and evaluations, plus holidays and
+                make-up working days, as one JSON file in HR2's backup format. The file is not encrypted and includes salaries: keep it private.
+                Stored files (résumés, templates) are not in it; the daily server backup has them. To restore, run{' '}
+                <code>cli.mjs import-hr2 &lt;file&gt; --force</code> on the server.
+              </p>
+              {exportError && <p role="alert" className="alertBanner danger">{exportError}</p>}
+              <button type="button" onClick={() => void handleExport()} disabled={exporting} className="nbins-button secondary">
+                <Download className="w-4 h-4" /> {exporting ? 'Exporting…' : 'Export Data to JSON'}
+              </button>
+            </div>
+          )}
 
           {/* Calendar Settings Title */}
           <div className="flex flex-wrap justify-between items-center gap-3 sectionCard p-4 rounded-3xl mt-8">
