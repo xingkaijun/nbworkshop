@@ -42,6 +42,7 @@ import { Role, type Employee } from '../types'
 import { readBuffer, renderContract } from '../utils/contractDocx'
 
 const row = (overrides: Partial<EmployeeRow> = {}): EmployeeRow => ({
+  employeeNumber: 'EMP-001',
   id: 'e1', version: 1, updatedAt: '2026-06-01T08:00:00.000Z', updatedBy: 'u1', fullName: 'Zhang San', department: 'Hull', position: 'Supervisor',
   status: 'Active', annualLeaveEntitlement: 12, projectId: 'H1024', joiningDate: '2024-01-01', resignationDate: '', phone: '138', email: 'zs@example.com',
   personalEmail: '', birthday: '1990-01-01', address: '', doorCardNumber: '', idNumber: 'ID12345678', passport: 'P1234567', photoUrl: '', resumeUrl: '',

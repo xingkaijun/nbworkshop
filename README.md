@@ -36,6 +36,8 @@ e2e/              真实服务 + 假 Auth 的浏览器端到端检查
 deploy/           环境变量、systemd、nginx 示例
 ```
 
+员工显示编号沿用 `EMP-055` 这类顺号。保留原有短号，旧长编号按创建顺序补号，新人接着编，已使用的号码不会回收。内部员工 ID 不改，考勤、合同、排期、附件和账号关联保持不变；员工 CSV 的原 ID 列保留，并增加 Employee Number。
+
 数据按表存放(employees、employee_records、employee_admin_records、holidays、working_days、hr_files、projects、ships、assignments、audit_log 等)。员工按行带版本号,同时编辑会提示冲突;看板按整体版本号保存,两人同时保存时服务器按行合并(不同的项目、船、排期互不影响),只有同一行被两人都改了才提示,让你选这几行保留哪一边。
 
 ## 开发

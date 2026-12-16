@@ -19,11 +19,13 @@ import {
 import { audit, type FieldChange, type Principal } from './audit';
 import { tx, type Db } from './db';
 import { HttpProblem } from './errors';
+import { assignNewEmployeeNumber } from './employee-numbers';
 
 type Row = Record<string, string | number | null>;
 
 const rowToEmployee = (r: Row): EmployeeRow => ({
   id: String(r.id),
+  employeeNumber: String(r.employee_number ?? r.id),
   fullName: String(r.full_name),
   photoUrl: String(r.photo_url),
   phone: String(r.phone),
@@ -54,11 +56,11 @@ const rowToEmployee = (r: Row): EmployeeRow => ({
 });
 
 export function listEmployees(db: Db): EmployeeRow[] {
-  return (db.prepare('SELECT * FROM employees ORDER BY full_name COLLATE NOCASE, id').all() as Row[]).map(rowToEmployee);
+  return (db.prepare('SELECT e.*, n.code AS employee_number FROM employees e LEFT JOIN employee_numbers n ON n.employee_id=e.id ORDER BY e.full_name COLLATE NOCASE, e.id').all() as Row[]).map(rowToEmployee);
 }
 
 export function getEmployee(db: Db, id: string): EmployeeRow {
-  const row = db.prepare('SELECT * FROM employees WHERE id = ?').get(id) as Row | undefined;
+  const row = db.prepare('SELECT e.*, n.code AS employee_number FROM employees e LEFT JOIN employee_numbers n ON n.employee_id=e.id WHERE e.id = ?').get(id) as Row | undefined;
   if (!row) throw new HttpProblem(404, 'employee_not_found');
   return rowToEmployee(row);
 }
@@ -106,6 +108,7 @@ export function createEmployee(db: Db, who: Principal, raw: unknown): EmployeeRo
   return tx(db, () => {
     const now = new Date().toISOString();
     writeCore(db, core, { version: 1, updatedAt: now, updatedBy: who.id }, true);
+    assignNewEmployeeNumber(db, id);
     audit(db, who, { action: 'employee.create', entity: 'employee', entityId: id, summary: `Added employee ${core.fullName}` });
     return getEmployee(db, id);
   });

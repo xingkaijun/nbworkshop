@@ -72,6 +72,8 @@ export interface EmployeeAccount {
 }
 
 export interface EmployeeRow extends EmployeeCore {
+  /** Server-assigned display code; id remains the immutable record key. */
+  employeeNumber: string;
   version: number;
   updatedAt: string;
   updatedBy: string;

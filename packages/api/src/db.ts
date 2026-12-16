@@ -1,10 +1,11 @@
 import { chmodSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fillEmployeeNumbers } from './employee-numbers';
 
 export type Db = DatabaseSync;
 
-const MIGRATIONS: Array<{ name: string; sql: string }> = [
+const MIGRATIONS: Array<{ name: string; sql: string; backfill?: (db: Db) => void }> = [
   {
     name: '001_initial',
     sql: `
@@ -183,6 +184,19 @@ ALTER TABLE employees ADD COLUMN auth_disable_status TEXT NOT NULL DEFAULT '';
     // Written with its own UPDATE that leaves the employee version alone.
     sql: `ALTER TABLE employees ADD COLUMN auth_provision_started_at TEXT NOT NULL DEFAULT '';`,
   },
+  {
+    name: '008_employee_numbers',
+    // No foreign key: a former employee's issued display number is never reused.
+    sql: `
+CREATE TABLE employee_numbers (
+  employee_id TEXT PRIMARY KEY,
+  code TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  sequence INTEGER NOT NULL CHECK (sequence >= 0)
+);
+CREATE INDEX idx_employee_numbers_sequence ON employee_numbers(sequence);
+`,
+    backfill: (db) => fillEmployeeNumbers(db, true),
+  },
 ];
 
 export function openDb(directory: string, fileName = 'nbworkshop.sqlite'): Db {
@@ -216,6 +230,7 @@ export function migrate(db: Db): string[] {
     db.exec('BEGIN IMMEDIATE');
     try {
       db.exec(m.sql);
+      m.backfill?.(db);
       db.prepare('INSERT INTO schema_migrations(name, applied_at) VALUES (?, ?)').run(m.name, new Date().toISOString());
       db.exec('COMMIT');
     } catch (error) {

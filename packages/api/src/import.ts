@@ -20,6 +20,7 @@ import { readBoard, writeBoard } from './board';
 import { tx, type Db } from './db';
 import { insertFile, replaceCalendarRows, resumeHref } from './hr';
 import { readParticulars, writeParticularsInTx } from './particulars';
+import { fillEmployeeNumbers } from './employee-numbers';
 import type { StatusChange } from './employee-accounts';
 
 export const SYSTEM_USER: Principal = { id: 'system', sid: 'cli', name: 'CLI import', role: 'admin' };
@@ -193,6 +194,7 @@ export function importHr2(db: Db, payload: unknown, opts: { force?: boolean; fil
     if (problems.length) {
       throw new Error(`${problems.length} employee record(s) are invalid; nothing was imported:\n  ` + problems.slice(0, 20).join('\n  '));
     }
+    fillEmployeeNumbers(db);
     replaceCalendarRows(db, calendar);
     let templates = 0;
     if (filesDir) {

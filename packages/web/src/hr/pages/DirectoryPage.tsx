@@ -110,9 +110,10 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
   const getLeaveBalance = (emp: Employee) => leaveBalances.get(emp.id) ?? emp.annualLeaveEntitlement ?? 12
 
   const filteredEmployees = employees.filter((emp) => {
-    const q = searchQuery.toLowerCase()
+    const q = searchQuery.trim().toLowerCase()
     const matchesSearch =
       emp.fullName.toLowerCase().includes(q) ||
+      (emp.employeeNumber || emp.id).toLowerCase().includes(q) ||
       emp.position.toLowerCase().includes(q) ||
       emp.department.toLowerCase().includes(q) ||
       emp.projectId.toLowerCase().includes(q)
@@ -125,8 +126,8 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
   const save = (next: Employee) => hr.saveEmployee(next).then(() => true, () => false)
 
   const handleExportCSV = () => {
-    const headers = ['ID', 'Full Name', 'Department', 'Position', 'Email', 'Phone', 'Project', 'Status', 'Birth Date']
-    const rows = filteredEmployees.map((emp) => [emp.id, emp.fullName, emp.department, emp.position, emp.email, emp.phone, emp.projectId, emp.status, emp.birthday])
+    const headers = ['ID', 'Full Name', 'Department', 'Position', 'Email', 'Phone', 'Project', 'Status', 'Birth Date', 'Employee Number']
+    const rows = filteredEmployees.map((emp) => [emp.id, emp.fullName, emp.department, emp.position, emp.email, emp.phone, emp.projectId, emp.status, emp.birthday, emp.employeeNumber || emp.id])
     const cell = (raw: string) => {
       const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(raw) ? "'" + raw : raw
       return '"' + safe.replaceAll('"', '""') + '"'
@@ -356,7 +357,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
               <Search />
               <input
                 type="text"
-                placeholder="Search name, position, department, project…"
+                placeholder="Search name, employee number, position, department, project…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -447,7 +448,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
                         <h4 className="hr-person-name">{emp.fullName}</h4>
                         <p className="hr-person-role">{emp.position}</p>
                       </div>
-                      <span className="hr-person-id">{emp.id}</span>
+                      <span className="hr-person-id">{emp.employeeNumber || emp.id}</span>
                     </div>
                     <div className="hr-tags">
                       <span className="hr-tag info">
@@ -500,7 +501,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
                 <table className="w-full text-left modern-table">
                   <thead className="sticky top-0 z-10">
                     <tr>
-                      <th className="p-4 pl-6 w-36">ID</th>
+                      <th className="p-4 pl-6 w-36">Employee No.</th>
                       <th className="p-4">Employee</th>
                       <th className="p-4">Project</th>
                       <th className="p-4">Role</th>
@@ -522,7 +523,7 @@ export default function DirectoryPage({ view }: { view: 'active' | 'resigned' })
                       >
                         <td className="p-4">
                           <span className="text-xs font-mono text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full ml-2">
-                            {emp.id}
+                            {emp.employeeNumber || emp.id}
                           </span>
                         </td>
                         <td className="p-4">

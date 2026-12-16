@@ -277,11 +277,19 @@ const until = async (fn, timeout = 12000) => {
   await page.getByRole('heading', { name: 'Zhang San' }).waitFor();
   check('people are shown as cards', (await page.locator('article.hr-person').count()) === 3);
   check('active view hides resigned', (await page.getByText('Zhao Liu').count()) === 0);
+  const staffNo = (await employee('E1')).employee.employeeNumber;
+  const q = page.getByPlaceholder(/Search name, employee number/);
+  await q.fill(staffNo.toLowerCase());
+  check('Directory shows and filters by the short employee number', /^EMP-\d{3,}$/.test(staffNo) &&
+    (await page.locator('article.hr-person').count()) === 1 &&
+    await page.locator('article.hr-person .hr-person-id').getByText(staffNo, { exact: true }).isVisible());
+  await q.fill('');
   await page.screenshot({ path: `${shots}/hr-directory.png`, fullPage: true });
   await page.locator('article.hr-person', { hasText: 'Zhang San' }).click();
   await page.waitForURL('**/directory/E1');
   await page.getByText('Employee dossier').waitFor();
   check('card opens the dossier drawer', await page.locator('.dx-sheet').isVisible());
+  check('dossier keeps the original route and displays the short employee number', await page.locator('.dx-rail').getByText(staffNo, { exact: true }).isVisible());
   await page.getByRole('button', { name: /Edit profile/ }).click();
   await page.getByLabel('Phone').fill('+65 1234');
   await page.getByRole('button', { name: /^Save$/ }).click();

@@ -3,7 +3,7 @@ import { DEPARTMENTS, POSITIONS, type EmployeeRow, type HrEmployee } from '@nbw/
 export type { ContractRecord, EvaluationRecord, Holiday, LeaveRecord, OvertimeRecord, ProjectHistoryRecord, RemarkRecord, SalaryRecord, WorkingDay } from '@nbw/shared'
 
 /** `account` is the sign-in account kept by the server (read-only here). */
-export type Employee = HrEmployee & Pick<EmployeeRow, 'version' | 'updatedAt' | 'updatedBy' | 'account'>
+export type Employee = HrEmployee & Pick<EmployeeRow, 'version' | 'updatedAt' | 'updatedBy' | 'account'> & Partial<Pick<EmployeeRow, 'employeeNumber'>>
 
 /** HR2's three UI roles. NB Workbench has two app roles: admin → ADMIN, member → OPERATOR (members edit everything but salary). */
 export enum Role {

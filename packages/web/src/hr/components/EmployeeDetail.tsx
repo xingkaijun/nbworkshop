@@ -385,7 +385,7 @@ export const EmployeeDetail: React.FC<EmployeeDetailProps> = ({ employee, role, 
           </div>
           <div className="hr-tags">
             <span className={`hr-tag ${formData.status === EmployeeStatus.ACTIVE ? 'ok' : 'bad'}`}><i className="dx-dot" />{formData.status}</span>
-            <span className="hr-tag" style={{ fontFamily: 'var(--hr-mono)' }}>{formData.id}</span>
+            <span className="hr-tag" style={{ fontFamily: 'var(--hr-mono)' }}>{formData.employeeNumber || formData.id}</span>
             {formData.projectId && <span className="hr-tag info"><Briefcase />{formData.projectId}</span>}
           </div>
           <div className="dx-stats">
