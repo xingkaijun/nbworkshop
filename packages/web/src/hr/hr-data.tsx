@@ -169,7 +169,7 @@ export function HrProvider({ children }: { children: ReactNode }) {
       run(next.id, async () => {
         const current = byId.current.get(next.id)
         if (!current) throw new Error('This employee no longer exists.')
-        let row: EmployeeRow = current
+        let row = current as EmployeeRow
         let latest: EmployeeRecords | undefined
         const core = coreOf(next)
         if (JSON.stringify(core) !== JSON.stringify(coreOf(current))) {
