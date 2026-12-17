@@ -475,7 +475,7 @@ export default function ShipsPage() {
                   ) : (
                     <div className="people-table-wrap">
                       <table className="people-table">
-                        <thead><tr><th>Hull no.</th><th>Ship name</th>{MILESTONES.map(([key, label]) => <th key={key} scope="col" title={key === 'contractDeliveryDate' ? 'Contract delivery date' : undefined}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
+                        <thead><tr><th>Hull no.</th><th className="ship-name-column">Ship name</th>{MILESTONES.map(([key, label]) => <th key={key} className="ship-date-column" scope="col" title={key === 'contractDeliveryDate' ? 'Contract delivery date' : undefined}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
                         <tbody>
                           {ships.map((ship) => editingId === ship.id ? (
                             <ShipEditRow key={ship.id} ship={ship} name={shipNames[ship.id] ?? ''} canEditName={session.canEditParticulars} setNames={setShipNames} onClose={() => setEditingId(null)} />

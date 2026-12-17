@@ -78,6 +78,11 @@ const until = async (fn, timeout = 12000) => {
   await page.getByRole('button', { name: 'Save ship' }).click();
   await page.getByRole('cell', { name: 'H9101', exact: true }).waitFor();
   await page.getByRole('columnheader', { name: 'Cont. Deliv.' }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const shipNameHeader = page.getByRole('columnheader', { name: 'Ship name', exact: true });
+  const shipNameSize = await shipNameHeader.boundingBox();
+  check('ship name column stays within 168px on wide displays', !!shipNameSize && shipNameSize.width <= 169);
+
   const tableFits = () => page.locator('.ships-project .people-table-wrap').first().evaluate((node) => node.scrollWidth <= node.clientWidth + 1);
   await page.setViewportSize({ width: 920, height: 900 });
   check('ships table fits a 920px desktop viewport', await tableFits());

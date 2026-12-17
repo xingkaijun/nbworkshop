@@ -138,7 +138,9 @@ html, body, #root { min-height: 100%; }
 .nbw .ships-project .people-table { table-layout: fixed; min-width: 840px; }
 .nbw .ships-project .people-table :is(th, td) { padding-inline: 6px; }
 .nbw .ships-project .people-table th:first-child { width: 78px; }
-.nbw .ships-project .people-table th:nth-child(n+3):nth-child(-n+8) { width: 91px; white-space: nowrap; letter-spacing: .06em; }
+/* Keep the name compact; the six date columns share any remaining table space. */
+.nbw .ships-project .people-table .ship-name-column { width: clamp(96px, 12vw, 168px); }
+.nbw .ships-project .people-table .ship-date-column { white-space: nowrap; letter-spacing: .06em; }
 .nbw .ships-project .people-table th:last-child { width: 128px; }
 .nbw .ships-project .numeric-cell { font-size: 12px; white-space: nowrap; }
 .nbw .ships-project .ship-name-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
