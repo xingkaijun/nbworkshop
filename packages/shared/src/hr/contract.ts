@@ -12,7 +12,7 @@ export interface ContractData {
   employee: ContractEmployee;
   contractNumber?: string;
   startDate: string;
-  endDate: string;
+  endDate?: string;
   position: string;
   department: string;
   passportNumber?: string;
@@ -73,8 +73,12 @@ function validCalendarDate(value?: string) {
 }
 
 export function validateContractData(data: Partial<ContractData>): string | null {
-  if (!validCalendarDate(data.startDate) || !validCalendarDate(data.endDate)) return 'Enter a valid start and end date.';
-  if (data.startDate! > data.endDate!) return 'End date must be on or after start date.';
+  const { startDate, endDate } = data;
+  if (!startDate || !validCalendarDate(startDate)) return 'Enter a valid start date.';
+  if (endDate) {
+    if (!validCalendarDate(endDate)) return 'Enter a valid end date.';
+    if (startDate > endDate) return 'End date must be on or after start date.';
+  }
   if (data.signingDate && !validCalendarDate(data.signingDate)) return 'Enter a valid signing date.';
   if (!data.position?.trim() || !data.project?.trim()) return 'Position and project name are required.';
   if (data.salary == null || !data.currency?.trim()) return 'Enter the basic salary and currency.';
@@ -95,7 +99,7 @@ export function mapContractDataToFields(data: ContractData, now: Date = new Date
     passportNumber: data.passportNumber || '',
     contractNumber: data.contractNumber || `CON-${now.getTime()}`,
     startDate: data.startDate,
-    endDate: data.endDate,
+    endDate: data.endDate ?? '',
     position: data.position,
     department: data.department,
     salary: data.salary.toLocaleString('en-US'),

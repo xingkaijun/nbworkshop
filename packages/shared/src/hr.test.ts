@@ -139,6 +139,17 @@ describe('calendar data, contracts and files', () => {
     const f = mapContractDataToFields(data, new Date(2026, 0, 2));
     expect(f).toMatchObject({ name: 'Li Si', salary: '12,000', totalSalary: '12,500', holiday: '12', shipyard: 'Jiangnan', signingDate: 'December 20, 2025', today: 'January 2, 2026' });
   });
+  it('accepts an omitted or cleared contract end date and still checks dates when supplied', () => {
+    const data = { employee: { fullName: 'Li Si' }, startDate: '2026-01-01', position: 'Supervisor', department: 'Hull', salary: 12000, currency: 'RMB', project: 'VLEC' };
+    expect(validateContractData(data)).toBeNull();
+    expect(validateContractData({ ...data, endDate: '' })).toBeNull();
+    expect(mapContractDataToFields(data).endDate).toBe('');
+    expect(mapContractDataToFields({ ...data, endDate: '' }).endDate).toBe('');
+    expect(mapContractDataToFields({ ...data, endDate: '2026-12-31' }).endDate).toBe('2026-12-31');
+    expect(validateContractData({ ...data, startDate: '' })).toMatch(/start date/);
+    expect(validateContractData({ ...data, endDate: '2026-02-30' })).toMatch(/valid end date/);
+    expect(validateContractData({ ...data, endDate: '2025-12-31' })).toMatch(/on or after start date/);
+  });
   it('escapes CSV formulas and checks résumé names', () => {
     expect(attendanceCsvName('=cmd')).toBe(`"'=cmd"`);
     expect(attendanceCsvName('A "B"')).toBe('"A ""B"""');

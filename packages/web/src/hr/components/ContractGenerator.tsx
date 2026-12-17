@@ -148,7 +148,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
             const fullContractData: ContractData = {
                 employee: selectedEmployee,
                 startDate: contractData.startDate!,
-                endDate: contractData.endDate!,
+                endDate: contractData.endDate,
                 position: contractData.position!,
                 department: contractData.department || selectedEmployee.department || '',
                 passportNumber: contractData.passportNumber,
@@ -308,7 +308,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
                         </div>
 
                         <div>
-                            <label className="fieldLabel" htmlFor="contract-end-date">End Date <span className="text-red-500">*</span></label>
+                            <label className="fieldLabel" htmlFor="contract-end-date">End Date <span>(optional)</span></label>
                             <input id="contract-end-date"
                                 type="date"
                                 value={contractData.endDate || ''}
@@ -535,7 +535,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
                         <li><code className="bg-slate-100 px-1 rounded text-sm">{`{projectLocation}`}</code> - Project Location</li>
                         <li><code className="bg-slate-100 px-1 rounded text-sm">{`{shipyard}`}</code> - Shipyard</li>
                         <li><code className="bg-slate-100 px-1 rounded text-sm">{`{startDate}`}</code> - Start Date</li>
-                        <li><code className="bg-slate-100 px-1 rounded text-sm">{`{endDate}`}</code> - End Date</li>
+                        <li><code className="bg-slate-100 px-1 rounded text-sm">{`{endDate}`}</code> - End Date (optional; blank when not entered)</li>
                         <li><code className="bg-slate-100 px-1 rounded text-sm">{`{signingDate}`}</code> - Signing Date</li>
                         <li><code className="bg-slate-100 px-1 rounded text-sm">{`{today}`}</code> - Generation Date</li>
                         <li><code className="bg-slate-100 px-1 rounded text-sm">{`{holiday}`}</code> - Annual Leave Days</li>

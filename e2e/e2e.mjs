@@ -384,13 +384,33 @@ const until = async (fn, timeout = 12000) => {
   await page.getByLabel('Stored contract template').selectOption({ label: 'contract-local.docx' });
   await page.getByLabel('Contract employee').selectOption('E1');
   await page.getByLabel('Start Date').fill('2026-01-01');
-  await page.getByLabel('End Date').fill('2026-12-31');
+  const endDate = page.getByLabel('End Date (optional)');
+  check('contract end date starts blank', (await endDate.inputValue()) === '');
   check('admin salary is auto-filled', (await page.getByLabel(/Basic Salary/).inputValue()) === '98765');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Generate Contract' }).click()]);
   const docPath = resolve(shots, 'contract-out.docx');
   await download.saveAs(docPath);
   const xml = new PizZip(readFileSync(docPath)).file('word/document.xml').asText();
   check('contract .docx is filled', xml.includes('Zhang San Supervisor 98,765 USD'), xml.slice(-160));
+
+  // Templates that still contain the legacy placeholder render blank or use the entered date.
+  zip.file('word/document.xml', zip.file('word/document.xml').asText().replace('{currency}', '{currency} End:[{endDate}]'));
+  const datedTemplatePath = resolve(shots, 'contract-with-end-date.docx');
+  writeFileSync(datedTemplatePath, zip.generate({ type: 'nodebuffer' }));
+  await page.locator('input[type=file][accept=".docx"]').setInputFiles(datedTemplatePath);
+  async function renderedContractXml(fileName) {
+    const [result] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Generate Contract' }).click()]);
+    const path = resolve(shots, fileName);
+    await result.saveAs(path);
+    return new PizZip(readFileSync(path)).file('word/document.xml').asText();
+  }
+  check('blank optional end date removes the placeholder', (await renderedContractXml('contract-blank-end.docx')).includes('End:[]'));
+  await endDate.fill('2025-12-31');
+  await page.getByRole('button', { name: 'Generate Contract' }).click();
+  check('an end date before the start date is rejected', (await page.getByRole('alert').textContent()).includes('End date must be on or after start date.'));
+  await endDate.fill('2026-12-31');
+  check('a supplied end date still fills the placeholder', (await renderedContractXml('contract-filled-end.docx')).includes('End:[2026-12-31]'));
+
 
   await page.getByRole('link', { name: 'Holidays', exact: true }).click();
   await page.getByText('Calendar Settings').waitFor();
