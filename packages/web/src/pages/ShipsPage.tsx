@@ -346,11 +346,11 @@ function ShipEditRow({
   return (
     <tr className="ship-edit-row">
       <td><Link className="hull-link" to={`/ships/${encodeURIComponent(ship.id)}`}><strong>{ship.hullNumber}</strong></Link></td>
-      <td>
+      <td className="ship-name-cell">
         {canEditName ? (
           <input className="ship-edit-input" value={draftName} onChange={(event) => setDraftName(event.target.value)} aria-label={`Ship name of ${ship.hullNumber}`} maxLength={200} autoFocus />
         ) : (
-          <span className="ship-name-cell">{name || '—'}</span>
+          <span className="ship-name-cell" title={name || undefined}>{name || '—'}</span>
         )}
       </td>
       {MILESTONES.map(([key, label]) => (
@@ -482,7 +482,7 @@ export default function ShipsPage() {
                           ) : (
                             <tr key={ship.id}>
                               <td><Link className="hull-link" to={`/ships/${encodeURIComponent(ship.id)}`} title={`Open ${ship.hullNumber} particulars`}><strong>{ship.hullNumber}</strong><ChevronRight size={13} aria-hidden="true" /></Link></td>
-                              <td className={shipNames[ship.id] ? 'ship-name-cell' : 'ship-name-cell is-empty'}>{shipNames[ship.id] ?? '—'}</td>
+                              <td className={shipNames[ship.id] ? 'ship-name-cell' : 'ship-name-cell is-empty'} title={shipNames[ship.id]}>{shipNames[ship.id] ?? '—'}</td>
                               {MILESTONES.map(([key]) => {
                                 const fill = dateFill(ship[key], today)
                                 return <td key={key} className="numeric-cell" style={fill ? { background: fill } : undefined}>{ship[key] ? formatDate(ship[key]!) : '\u2014'}</td>

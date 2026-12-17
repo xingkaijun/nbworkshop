@@ -78,8 +78,16 @@ const until = async (fn, timeout = 12000) => {
   await page.getByRole('button', { name: 'Save ship' }).click();
   await page.getByRole('cell', { name: 'H9101', exact: true }).waitFor();
   await page.getByRole('columnheader', { name: 'Cont. Deliv.' }).waitFor();
+  const tableFits = () => page.locator('.ships-project .people-table-wrap').first().evaluate((node) => node.scrollWidth <= node.clientWidth + 1);
+  await page.setViewportSize({ width: 920, height: 900 });
+  check('ships table fits a 920px desktop viewport', await tableFits());
+  await page.setViewportSize({ width: 820, height: 900 });
+  check('ships table can still scroll at 820px', !(await tableFits()));
+  await page.setViewportSize({ width: 920, height: 900 });
+
   await page.getByRole('button', { name: 'Edit H9101' }).click();
   await page.getByLabel('Cont. Deliv. date of H9101', { exact: true }).fill('2027-03-25');
+  check('editing a date still fits the compact table', await tableFits());
   await page.getByRole('button', { name: 'Save H9101' }).click();
   check('contract delivery saves without modifying delivery', await until(async () =>
     (await json(tokens.admin, '/api/board')).ships.some((s) => s.hullNumber === 'H9101' && s.contractDeliveryDate === '2027-03-25' && s.deliveryDate === '2027-04-01')));
@@ -92,6 +100,7 @@ const until = async (fn, timeout = 12000) => {
     (await json(tokens.admin, '/api/board')).ships.some((s) => s.hullNumber === 'H9101' && s.contractDeliveryDate === '' && s.deliveryDate === '2027-04-01')));
 
 
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await page.getByRole('button', { name: 'Paste from Excel' }).first().click();
   await page.locator('.modal-panel textarea').fill(
     'Project\tHull no.\tStart\tDock in\tDock out\tDelivery\nLNG\tH9201\t2025/2/10\t2026-04-03\t2026-06-20\t2027-01-08\nLNG\tH9202\t2025-05-12\t2026-08-10\t2026-11-15\t2027-04-20\nVLEC\tBAD\t2026-01-01\t2025-01-01\t2026-03-01\t2026-04-01',

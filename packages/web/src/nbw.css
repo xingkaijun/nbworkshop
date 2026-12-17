@@ -135,11 +135,19 @@ html, body, #root { min-height: 100%; }
 .nbw .ships-project-head .ships-actions { margin-left: auto; }
 .nbw .ships-project .people-table-wrap { border: 0; border-radius: 0; box-shadow: none; overflow-x: auto; }
 .nbw .ships-row-actions { white-space: nowrap; text-align: right; }
-.nbw .ships-row-actions .mini-action-button { margin-left: 6px; }
-.nbw .ships-project .people-table { table-layout: fixed; min-width: 1010px; }
-.nbw .ships-project .people-table th:nth-child(1) { width: 90px; }
-.nbw .ships-project .people-table th:nth-child(n+3):nth-child(-n+8) { width: 108px; }
-.nbw .ships-project .people-table th:last-child { width: 130px; }
+.nbw .ships-project .people-table { table-layout: fixed; min-width: 840px; }
+.nbw .ships-project .people-table :is(th, td) { padding-inline: 6px; }
+.nbw .ships-project .people-table th:first-child { width: 78px; }
+.nbw .ships-project .people-table th:nth-child(n+3):nth-child(-n+8) { width: 91px; white-space: nowrap; letter-spacing: .06em; }
+.nbw .ships-project .people-table th:last-child { width: 128px; }
+.nbw .ships-project .numeric-cell { font-size: 12px; white-space: nowrap; }
+.nbw .ships-project .ship-name-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbw .ships-project .hull-link { max-width: 100%; }
+.nbw .ships-project .hull-link strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbw .ships-project .hull-link svg { flex: none; }
+.nbw .ships-project .ship-edit-input[type="date"] { padding-inline: 2px; font-size: 11px; }
+.nbw .ships-project .ships-row-actions .mini-action-button { margin-left: 3px; padding-inline: 4px; }
+.nbw .ships-project .ships-row-actions .form-error { white-space: normal; }
 .nbw .is-clickable { cursor: pointer; }
 .nbw .is-clickable:hover td { background: var(--pr-accent-soft); }
 .nbw .link-button { border: 0; background: none; padding: 0; color: inherit; cursor: pointer; text-align: left; }
