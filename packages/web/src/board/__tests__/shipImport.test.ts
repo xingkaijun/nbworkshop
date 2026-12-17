@@ -41,6 +41,14 @@ describe('buildShipImportPlan trial date', () => {
 
 describe('buildShipImportPlan', () => {
   const record = { project: 'VLEC', hullNumber: 'H3000', startDate: '2026-05-01', dockInDate: '2026-06-01', dockOutDate: '2026-07-01', deliveryDate: '2026-08-01' }
+  it('reads Cont. Deliv. separately and keeps it when older imports omit it', () => {
+    const rows = parseShipTable('Project, Hull no., Start, Dock in, Dock out, Cont. Deliv., Delivery\nVLEC,H9101,2026-01-01,2026-02-01,2026-03-01,2026/3/25,2026-04-01')
+    const { mergedShips, skipped } = buildShipImportPlan([ship], [project], rows)
+    expect(skipped).toEqual([])
+    expect(mergedShips[0]).toMatchObject({ deliveryDate: '2026-04-01', contractDeliveryDate: '2026-03-25' })
+    expect(buildShipImportPlan(mergedShips, [project], [{ ...rows[0], contractDeliveryDate: '' }]).updated).toHaveLength(0)
+    expect(buildShipImportPlan(mergedShips, [project], [{ ...rows[0], contractDeliveryDate: '2026-02-30' }]).skipped).toHaveLength(1)
+  })
   it('adds new ships and creates unknown projects with a colour', () => {
     const plan = buildShipImportPlan([ship], [project], [record, { ...record, project: 'LNG', hullNumber: 'H3001' }])
     expect(plan.added.map((s) => s.hullNumber)).toEqual(['H3000', 'H3001'])

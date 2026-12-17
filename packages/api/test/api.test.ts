@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migrate } from '../src/db';
 import { importBoard, importHr2 } from '../src/import';
 import { SALARY, sampleHr2, startHarness, type Harness } from './helpers';
 
@@ -178,6 +179,36 @@ describe('board', () => {
     expect(early.status).toBe(422);
     const cleared = await h.call(member, '/api/board', { method: 'PUT', body: board({ ships: [{ ...withTrial, trialDate: '' }], assignments: [] }), headers: { 'if-match': ok.headers.get('etag')! } });
     expect(cleared.body.ships[0].trialDate).toBe('');
+  });
+  it('stores, preserves and clears an independent contract delivery date', async () => {
+    const testHarness = await startHarness();
+    const db = testHarness.app.db;
+    const user = testHarness.token('member', 'contract-date-member');
+    try {
+      importBoard(db, board());
+      // Simulate an existing database at migration 008 while retaining its original ship rows.
+      db.exec("ALTER TABLE ships DROP COLUMN contract_delivery_date; DELETE FROM schema_migrations WHERE name='009_ship_contract_delivery_date';");
+      expect(migrate(db)).toEqual(['009_ship_contract_delivery_date']);
+      expect(migrate(db)).toEqual([]);
+      const old = await testHarness.call(user, '/api/board');
+      expect(old.body.ships[0]).toMatchObject({ deliveryDate: ship.deliveryDate, contractDeliveryDate: '' });
+      const withContractDate = { ...ship, contractDeliveryDate: '2026-03-25' };
+      const put = (record: typeof withContractDate | typeof ship, tag: string) =>
+        testHarness.call(user, '/api/board', { method: 'PUT', body: board({ ships: [record], assignments: [] }), headers: { 'if-match': tag } });
+      const saved = await put(withContractDate, old.headers.get('etag')!);
+      expect(saved.status).toBe(200);
+      expect(saved.body.ships[0]).toMatchObject({ deliveryDate: ship.deliveryDate, contractDeliveryDate: '2026-03-25' });
+      expect((await testHarness.call(user, '/api/board')).body.ships[0].contractDeliveryDate).toBe('2026-03-25');
+      expect((await testHarness.call(user, '/api/audit')).text).toContain('contract delivery none → 2026-03-25');
+      const invalid = await put({ ...withContractDate, contractDeliveryDate: '2026-02-30' }, saved.headers.get('etag')!);
+      expect(invalid.status).toBe(422);
+      const oldClient = await put(ship, saved.headers.get('etag')!);
+      expect(oldClient.body.ships[0].contractDeliveryDate).toBe('2026-03-25');
+      const cleared = await put({ ...withContractDate, contractDeliveryDate: '' }, oldClient.headers.get('etag')!);
+      expect(cleared.body.ships[0]).toMatchObject({ deliveryDate: ship.deliveryDate, contractDeliveryDate: '' });
+    } finally {
+      await testHarness.close();
+    }
   });
   it('rejects invalid boards and unknown people', async () => {
     const tag = (await h.call(member, '/api/board')).headers.get('etag')!;

@@ -197,6 +197,10 @@ CREATE INDEX idx_employee_numbers_sequence ON employee_numbers(sequence);
 `,
     backfill: (db) => fillEmployeeNumbers(db, true),
   },
+  {
+    name: '009_ship_contract_delivery_date',
+    sql: `ALTER TABLE ships ADD COLUMN contract_delivery_date TEXT NOT NULL DEFAULT '';`,
+  },
 ];
 
 export function openDb(directory: string, fileName = 'nbworkshop.sqlite'): Db {

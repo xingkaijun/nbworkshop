@@ -18,7 +18,10 @@ const MILESTONES = [
   ['dockOutDate', 'Dock out'],
   ['trialDate', 'Trial'],
   ['deliveryDate', 'Delivery'],
+  ['contractDeliveryDate', 'Cont. Deliv.'],
 ] as const
+
+const optionalDate = (key: (typeof MILESTONES)[number][0]) => key === 'trialDate' || key === 'contractDeliveryDate'
 
 /** Fill colours for milestone dates. Used on screen and in the copied table, so both look the same. */
 export const EXPIRED_FILL = '#E5E7EB'
@@ -110,6 +113,7 @@ function ShipDialog({ ship, projectId, onClose }: { ship?: Ship; projectId?: str
     dockOutDate: ship?.dockOutDate ?? '',
     trialDate: ship?.trialDate ?? '',
     deliveryDate: ship?.deliveryDate ?? '',
+    contractDeliveryDate: ship?.contractDeliveryDate ?? '',
   })
   const [error, setError] = useState('')
   useEscape(onClose)
@@ -121,8 +125,9 @@ function ShipDialog({ ship, projectId, onClose }: { ship?: Ship; projectId?: str
     if (data.ships.some((s) => s.id !== ship?.id && s.hullNumber.trim().toLowerCase() === hullNumber.toLowerCase())) {
       return setError('Another ship already has this hull number.')
     }
-    if (!MILESTONES.every(([key]) => key === 'trialDate' || isValidIsoDate(dates[key]))) return setError('Enter start, dock in, dock out and delivery dates.')
+    if (!MILESTONES.every(([key]) => optionalDate(key) || isValidIsoDate(dates[key]))) return setError('Enter start, dock in, dock out and delivery dates.')
     if (dates.trialDate && !isValidIsoDate(dates.trialDate)) return setError('The trial date is not a valid date.')
+    if (dates.contractDeliveryDate && !isValidIsoDate(dates.contractDeliveryDate)) return setError('The contract delivery date is not a valid date.')
     if (!isDateOrderValid(dates)) return setError('Dates must be in order: start ≤ dock in ≤ dock out ≤ trial ≤ delivery.')
     const order = ship?.order ?? (data.ships.length ? Math.max(...data.ships.map((s) => s.order)) + 1 : 0)
     upsertShip({ id: ship?.id ?? createId('ship'), projectId: project, hullNumber, order, ...dates })
@@ -152,7 +157,7 @@ function ShipDialog({ ship, projectId, onClose }: { ship?: Ship; projectId?: str
           </label>
           {MILESTONES.map(([key, label]) => (
             <label className="field" key={key}>
-              <span>{label}{key === 'trialDate' ? ' (optional)' : ''}</span>
+              <span>{label}{optionalDate(key) ? ' (optional)' : ''}</span>
               <input type="date" value={dates[key]} onChange={(event) => setDates({ ...dates, [key]: event.target.value })} />
             </label>
           ))}
@@ -203,8 +208,8 @@ function PasteDialog({ onClose }: { onClose: () => void }) {
         </header>
         <div className="modal-body form-grid single-column">
           <p className="snapshot-intro">
-            Copy rows from Excel and paste them here. Columns: project, hull no., start, dock in, dock out, delivery, trial
-            (dates as YYYY-MM-DD; trial is optional). A header row is optional. Ships are matched by hull no.; existing ships are updated,
+            Copy rows from Excel and paste them here. Columns: project, hull no., start, dock in, dock out, delivery, trial, cont. deliv.
+            (dates as YYYY-MM-DD; trial and cont. deliv. are optional). A header row is optional. Ships are matched by hull no.; existing ships are updated,
             nothing is deleted.
           </p>
           <textarea className="gist-format" rows={8} value={text} onChange={(event) => { setText(event.target.value); setPlan(null) }} placeholder={EXAMPLE} spellCheck={false} />
@@ -280,7 +285,7 @@ function useShipNames(): [Record<string, string>, Dispatch<SetStateAction<Record
 
 // ---------------------------------------------------------------- page
 
-/** One ship's row while it is being edited in place: ship name and the five milestones. */
+/** One ship's row while it is being edited in place: ship name, milestones, and contract delivery date. */
 function ShipEditRow({
   ship,
   name,
@@ -302,14 +307,16 @@ function ShipEditRow({
     dockOutDate: ship.dockOutDate,
     trialDate: ship.trialDate ?? '',
     deliveryDate: ship.deliveryDate,
+    contractDeliveryDate: ship.contractDeliveryDate ?? '',
   })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEscape(onClose)
 
   const save = async () => {
-    if (!MILESTONES.every(([key]) => key === 'trialDate' || isValidIsoDate(dates[key]))) return setError('Enter start, dock in, dock out and delivery dates.')
+    if (!MILESTONES.every(([key]) => optionalDate(key) || isValidIsoDate(dates[key]))) return setError('Enter start, dock in, dock out and delivery dates.')
     if (dates.trialDate && !isValidIsoDate(dates.trialDate)) return setError('The trial date is not a valid date.')
+    if (dates.contractDeliveryDate && !isValidIsoDate(dates.contractDeliveryDate)) return setError('The contract delivery date is not a valid date.')
     if (!isDateOrderValid(dates)) return setError('Dates must be in order: start ≤ dock in ≤ dock out ≤ trial ≤ delivery.')
     const nextName = draftName.trim()
     if (canEditName && nextName !== name) {
@@ -417,7 +424,7 @@ export default function ShipsPage() {
         <div>
           <span className="board-eyebrow">Ship schedule</span>
           <h1>Ships <em>&amp; milestones</em></h1>
-          <p>Projects, hull numbers and the five milestones that drive the board. Use Edit to change a ship name or its dates. Click the underlined hull number for all other details. Changes are saved automatically and everyone sees them.</p>
+          <p>Use Edit to update ship names and dates. Cont. Deliv. is optional and does not change the Delivery milestone or the Gantt. Click a hull number for ship particulars. Changes save automatically.</p>
         </div>
         <div className="ships-actions">
           <SavePill />
@@ -468,7 +475,7 @@ export default function ShipsPage() {
                   ) : (
                     <div className="people-table-wrap">
                       <table className="people-table">
-                        <thead><tr><th>Hull no.</th><th>Ship name</th>{MILESTONES.map(([, label]) => <th key={label}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
+                        <thead><tr><th>Hull no.</th><th>Ship name</th>{MILESTONES.map(([key, label]) => <th key={key} scope="col" title={key === 'contractDeliveryDate' ? 'Contract delivery date' : undefined}>{label}</th>)}<th aria-label="Actions" /></tr></thead>
                         <tbody>
                           {ships.map((ship) => editingId === ship.id ? (
                             <ShipEditRow key={ship.id} ship={ship} name={shipNames[ship.id] ?? ''} canEditName={session.canEditParticulars} setNames={setShipNames} onClose={() => setEditingId(null)} />

@@ -30,6 +30,7 @@ export function readBoard(db: Db): { data: ScheduleData; revision: number; tag: 
       dockOutDate: String(r.dock_out_date),
       trialDate: String(r.trial_date ?? ''),
       deliveryDate: String(r.delivery_date),
+      contractDeliveryDate: String(r.contract_delivery_date ?? ''),
       order: Number(r.sort_order),
     }),
   );
@@ -89,11 +90,20 @@ export function writeBoard(db: Db, who: Principal, ifMatch: string | undefined, 
   }
   return tx(db, () => {
     const current = readBoard(db);
-    let next = mine;
+    // Older clients and board imports may omit the optional column. Only an explicit empty string clears it.
+    const dates = new Map(current.data.ships.map((ship) => [ship.id, ship.contractDeliveryDate]));
+    const preserveContractDates = (board: ScheduleData): ScheduleData => ({
+      ...board,
+      ships: board.ships.map((ship) => {
+        const { contractDeliveryDate, order, ...fields } = ship;
+        return { ...fields, contractDeliveryDate: contractDeliveryDate ?? dates.get(ship.id) ?? '', order };
+      }),
+    });
+    let next = preserveContractDates(mine);
     let merged = false;
     if (current.tag !== ifMatch) {
       if (!base) throw new BoardConflictProblem([]);
-      const result = mergeBoards(base, mine, current.data);
+      const result = mergeBoards(preserveContractDates(base), next, current.data);
       if (result.conflicts.length) throw new BoardConflictProblem(result.conflicts);
       try {
         next = validateSchedule(result.merged);
@@ -135,12 +145,12 @@ function applyBoard(db: Db, who: Principal, current: ReturnType<typeof readBoard
   for (const p of [...projects.added, ...projects.changed.map((c) => c.after)]) upsertProject.run(p.id, p.name, p.color, p.order, p.active ? 1 : 0, now, by);
 
   const upsertShip = db.prepare(
-    `INSERT INTO ships(id, project_id, hull_number, start_date, dock_in_date, dock_out_date, trial_date, delivery_date, sort_order, updated_at, updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+    `INSERT INTO ships(id, project_id, hull_number, start_date, dock_in_date, dock_out_date, trial_date, delivery_date, contract_delivery_date, sort_order, updated_at, updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, hull_number=excluded.hull_number, start_date=excluded.start_date, dock_in_date=excluded.dock_in_date,
-       dock_out_date=excluded.dock_out_date, trial_date=excluded.trial_date, delivery_date=excluded.delivery_date, sort_order=excluded.sort_order, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+       dock_out_date=excluded.dock_out_date, trial_date=excluded.trial_date, delivery_date=excluded.delivery_date, contract_delivery_date=excluded.contract_delivery_date, sort_order=excluded.sort_order, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
   );
   for (const s of [...ships.added, ...ships.changed.map((c) => c.after)])
-    upsertShip.run(s.id, s.projectId, s.hullNumber, s.startDate, s.dockInDate, s.dockOutDate, s.trialDate ?? '', s.deliveryDate, s.order, now, by);
+    upsertShip.run(s.id, s.projectId, s.hullNumber, s.startDate, s.dockInDate, s.dockOutDate, s.trialDate ?? '', s.deliveryDate, s.contractDeliveryDate ?? '', s.order, now, by);
 
   const upsertAssignment = db.prepare(
     `INSERT INTO assignments(id, person_id, project_id, start_date, end_date, note, confirmed_window, updated_at, updated_by) VALUES (?,?,?,?,?,?,?,?,?)
@@ -171,8 +181,8 @@ function applyBoard(db: Db, who: Principal, current: ReturnType<typeof readBoard
     const parts: string[] = [];
     if (before.hullNumber !== after.hullNumber) parts.push(`hull number from ${before.hullNumber}`);
     if (before.projectId !== after.projectId) parts.push(`moved to ${projectName(after.projectId)}`);
-    for (const [key, label] of [['startDate', 'start'], ['dockInDate', 'dock in'], ['dockOutDate', 'dock out'], ['trialDate', 'trial'], ['deliveryDate', 'delivery']] as const) {
-      if ((before[key] ?? '') !== (after[key] ?? '')) parts.push(`${label} ${before[key] || 'none'} → ${after[key]}`);
+    for (const [key, label] of [['startDate', 'start'], ['dockInDate', 'dock in'], ['dockOutDate', 'dock out'], ['trialDate', 'trial'], ['deliveryDate', 'delivery'], ['contractDeliveryDate', 'contract delivery']] as const) {
+      if ((before[key] ?? '') !== (after[key] ?? '')) parts.push(`${label} ${before[key] || 'none'} → ${after[key] || 'none'}`);
     }
     if (parts.length === 0) reordered += 1;
     else entries.push({ action: 'ship.update', entity: 'ship', entityId: after.id, summary: `Ship ${after.hullNumber}: ${parts.join(', ')}` });

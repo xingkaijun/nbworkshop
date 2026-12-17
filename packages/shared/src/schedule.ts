@@ -18,6 +18,8 @@ export interface Ship {
   /** Sea trial date; '' (or missing) when not planned yet. */
   trialDate?: ISODate;
   deliveryDate: ISODate;
+  /** Optional contractual baseline, independent of the scheduled delivery milestone. */
+  contractDeliveryDate?: ISODate;
   order: number;
 }
 
@@ -96,6 +98,7 @@ export const validateSchedule = (value: unknown): ScheduleData => {
       !isValidIsoDate(ship.dockInDate) ||
       !isValidIsoDate(ship.dockOutDate) ||
       !isValidIsoDate(ship.deliveryDate) ||
+      !(ship.contractDeliveryDate === undefined || ship.contractDeliveryDate === '' || isValidIsoDate(ship.contractDeliveryDate)) ||
       !(ship.trialDate === undefined || ship.trialDate === '' || isValidIsoDate(ship.trialDate)) ||
       !isOrder(ship.order) ||
       !isDateOrderValid({
@@ -117,6 +120,7 @@ export const validateSchedule = (value: unknown): ScheduleData => {
       dockOutDate: ship.dockOutDate,
       trialDate: (ship.trialDate as string | undefined) ?? '',
       deliveryDate: ship.deliveryDate,
+      ...(typeof ship.contractDeliveryDate === 'string' ? { contractDeliveryDate: ship.contractDeliveryDate } : {}),
       order: ship.order,
     };
   });

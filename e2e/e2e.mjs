@@ -77,6 +77,20 @@ const until = async (fn, timeout = 12000) => {
   await dates.nth(4).fill('2027-04-01');
   await page.getByRole('button', { name: 'Save ship' }).click();
   await page.getByRole('cell', { name: 'H9101', exact: true }).waitFor();
+  await page.getByRole('columnheader', { name: 'Cont. Deliv.' }).waitFor();
+  await page.getByRole('button', { name: 'Edit H9101' }).click();
+  await page.getByLabel('Cont. Deliv. date of H9101', { exact: true }).fill('2027-03-25');
+  await page.getByRole('button', { name: 'Save H9101' }).click();
+  check('contract delivery saves without modifying delivery', await until(async () =>
+    (await json(tokens.admin, '/api/board')).ships.some((s) => s.hullNumber === 'H9101' && s.contractDeliveryDate === '2027-03-25' && s.deliveryDate === '2027-04-01')));
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit H9101' }).click();
+  check('contract delivery is available after reload', (await page.getByLabel('Cont. Deliv. date of H9101', { exact: true }).inputValue()) === '2027-03-25');
+  await page.getByLabel('Cont. Deliv. date of H9101', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Save H9101' }).click();
+  check('contract delivery can be cleared', await until(async () =>
+    (await json(tokens.admin, '/api/board')).ships.some((s) => s.hullNumber === 'H9101' && s.contractDeliveryDate === '' && s.deliveryDate === '2027-04-01')));
+
 
   await page.getByRole('button', { name: 'Paste from Excel' }).first().click();
   await page.locator('.modal-panel textarea').fill(
