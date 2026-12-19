@@ -11,7 +11,7 @@ interface ContractTemplate { id: string; name: string; file: File | null; url?: 
 
 interface ContractGeneratorProps {
     employees: Employee[];
-    /** Members can upload and remove shared templates; everyone signed in can generate. */
+    /** Administrators can manage shared templates. */
     canEdit?: boolean;
 }
 
@@ -84,7 +84,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
             setTemplates(list => [...list, { id: saved.id, name: saved.name, url: saved.id, file: null }].sort((a, b) => a.name.localeCompare(b.name)));
             setSelectedTemplateId(saved.id);
             setLocalTemplate(null);
-            setSuccess(`Template ${saved.name} saved for everyone.`);
+            setSuccess(`Template ${saved.name} saved for administrators.`);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not save the template.');
         } finally { setUploading(false); }
@@ -92,7 +92,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
 
     const removeTemplate = async () => {
         const tpl = templates.find(t => t.id === selectedTemplateId);
-        if (!tpl || !window.confirm(`Remove the template ${tpl.name} for everyone?`)) return;
+        if (!tpl || !window.confirm(`Remove the template ${tpl.name} for administrators?`)) return;
         try { await api.deleteTemplate(tpl.id); setRefresh(n => n + 1); }
         catch (err) { setError(err instanceof Error ? err.message : 'Could not remove the template.'); }
     };
@@ -231,7 +231,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
                         <div className="emptyState compact">
                             <p>No templates found</p>
                             <p className="text-xs text-slate-400 mt-1">
-                                Save a .docx template below to share it with everyone, or use a local template.
+                                Save a .docx template below to share it with other administrators, or use a local template.
                             </p>
                             <button
                                 onClick={() => setRefresh(n => n + 1)}
@@ -253,7 +253,7 @@ export const ContractGenerator: React.FC<ContractGeneratorProps> = ({ employees,
                     {localTemplate && <p className="helperText">Selected: {localTemplate.name} (local only)</p>}
                     {canEdit && localTemplate && (
                         <button type="button" className="nbins-button ghost text-xs mt-3" disabled={uploading} onClick={() => void uploadTemplate(localTemplate)}>
-                            {uploading ? 'Saving template…' : 'Save this template for everyone'}
+                            {uploading ? 'Saving template…' : 'Save this template for administrators'}
                         </button>
                     )}
                 </div>

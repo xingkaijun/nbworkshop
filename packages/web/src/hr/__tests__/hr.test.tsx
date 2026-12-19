@@ -68,7 +68,9 @@ describe('employee drawer (HR2 EmployeeDetail)', () => {
     expect(screen.getByRole('button', { name: /Salary/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Performance/ })).toBeInTheDocument()
     expect(screen.getByText('RMB 12,345')).toBeInTheDocument()
-    rerender(<EmployeeDetail {...props} employee={employee()} role={Role.OPERATOR} />)
+    fireEvent.click(screen.getByRole('button', { name: /Salary/ }))
+    rerender(<EmployeeDetail {...props} role={Role.OPERATOR} />)
+    expect(screen.queryByText(/12,345/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Salary/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Performance/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/Delete record/)).not.toBeInTheDocument() // no onDelete for members

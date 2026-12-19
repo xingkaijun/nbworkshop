@@ -22,7 +22,7 @@ import { useApp } from '../state/AppContext'
 import { useScrub } from '../state/ScrubContext'
 import { packAssignmentLanes } from '../utils/conflicts'
 import { loadUiPrefs, saveUiPrefs } from '../utils/uiPrefs'
-import { LABEL_WIDTH, LANE_HEIGHT } from '../utils/layout'
+import { LABEL_WIDTH, LANE_HEIGHT, scheduleBarLayout, schedulePeriod } from '../utils/layout'
 import type { Assignment, Project, Ship, TimelineRange, TimelineZoom } from '../types'
 import {
   addDays,
@@ -647,7 +647,11 @@ const ProjectAssignmentArea = ({
     setCreateDraft(null)
   }
 
-  const packed = useMemo(() => packAssignmentLanes(assignments), [assignments])
+  const packed = useMemo(() => packAssignmentLanes(
+    assignments.filter((item) => item.endDate >= range.start && item.startDate <= range.end),
+    { range, pxPerDay },
+  ), [assignments, range, pxPerDay])
+  const draftLayout = createDraft && scheduleBarLayout(createDraft, range, pxPerDay)
   const laneCount = Math.max(packed.reduce((max, item) => Math.max(max, item.lane + 1), 0), 1)
   const areaWidth = range.totalDays * pxPerDay
 
@@ -718,17 +722,15 @@ const ProjectAssignmentArea = ({
               />
             )
           })}
-          {createDraft && (
+          {createDraft && draftLayout && (
             <div
               className="assignment-draft-preview"
-              style={{
-                left: Math.min(dateToX(createDraft.startDate, range, pxPerDay), dateToX(createDraft.endDate, range, pxPerDay)),
-                width: Math.max((Math.abs(dateToX(createDraft.endDate, range, pxPerDay) - dateToX(createDraft.startDate, range, pxPerDay)) + pxPerDay), 6),
-                top: 0,
-              }}
+              style={{ left: draftLayout.left, width: draftLayout.width }}
             >
-              <span>{data.people.find((item) => item.id === selectedPersonId)?.name}</span>
-              <small>{formatDate(createDraft.startDate)} — {formatDate(createDraft.endDate)}</small>
+              <span className="assignment-caption" style={{ left: draftLayout.captionLeft - draftLayout.left, width: draftLayout.captionWidth }}>
+                <span className="assignment-label">{data.people.find((item) => item.id === selectedPersonId)?.name}</span>
+                <span className="assignment-dates">{schedulePeriod(createDraft, draftLayout.captionWidth)}</span>
+              </span>
             </div>
           )}
         </div>

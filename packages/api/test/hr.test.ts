@@ -30,7 +30,7 @@ describe('salary stays admin-only in phase 2', () => {
     }
   });
   it('never sends salary or evaluation data in the member HR endpoints', async () => {
-    for (const path of ['/api/hr/records', '/api/hr/calendar', '/api/contract-templates', '/api/employees/E1/files']) {
+    for (const path of ['/api/hr/records', '/api/hr/calendar', '/api/employees/E1/files']) {
       const r = await h.call(member, path);
       expect(r.status).toBe(200);
       expect(r.text).not.toContain(String(SALARY));
@@ -120,10 +120,18 @@ describe('employee files and contract templates', () => {
     const r = await upload(admin, '/api/contract-templates?name=contract-local.docx', 'PK fake');
     expect(r.status).toBe(201);
     const { template } = (await r.json()) as { template: { id: string } };
-    expect((await h.call(member, '/api/contract-templates')).body.templates).toHaveLength(1);
-    expect((await (await fetch(h.base + `/api/contract-templates/${template.id}`, { headers: { 'x-auth-token': member } })).text())).toBe('PK fake');
+    for (const path of ['/api/contract-templates', `/api/contract-templates/${template.id}`, '/api/contract-templates/missing']) {
+      const response = await h.call(member, path);
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe('admin_required');
+    }
+    expect((await (await fetch(h.base + `/api/contract-templates/${template.id}`, { headers: { 'x-auth-token': admin } })).text())).toBe('PK fake');
+    const entry = (await h.call(admin, '/api/audit?entity=template')).body.entries[0];
+    expect(entry.summary).toContain('contract-local.docx');
+    expect((await h.call(member, '/api/audit?entity=template')).body.entries).toEqual([]);
+    expect((await h.call(member, `/api/audit/${entry.id}`)).status).toBe(404);
     expect((await h.call(member, `/api/contract-templates/${template.id}`, { method: 'DELETE' })).status).toBe(403);
-    expect((await h.call(member, '/api/contract-templates')).body.templates).toHaveLength(1);
+    expect((await h.call(admin, '/api/contract-templates')).body.templates).toHaveLength(1);
     expect((await h.call(admin, `/api/contract-templates/${template.id}`, { method: 'DELETE' })).status).toBe(200);
     expect((await h.call(admin, '/api/contract-templates')).body.templates).toHaveLength(0);
   });

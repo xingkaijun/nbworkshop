@@ -55,7 +55,7 @@ const until = async (fn, timeout = 12000) => {
   await page.goto(base + '/');
   await page.waitForURL('**/board/schedule');
   check('lands on the board', await page.getByRole('link', { name: 'Board' }).first().isVisible());
-  check('banner shows name and role', await page.getByText('Alice Admin · Admin').isVisible());
+  check('account button identifies name and role', await page.getByRole('button', { name: 'Account: Alice Admin · Admin' }).isVisible());
 
   await page.getByRole('link', { name: 'Ships' }).click();
   await page.getByRole('heading', { name: /No projects yet/ }).waitFor();
@@ -154,6 +154,29 @@ const until = async (fn, timeout = 12000) => {
   await until(async () => (await json(tokens.admin, '/api/board')).assignments.length === 2);
   board = await json(tokens.admin, '/api/board');
   check('old board file re-linked to employees, unmatched dropped', JSON.stringify(board.assignments.map((a) => a.personId).sort()) === '["E1","E2"]', JSON.stringify(board.assignments.map((a) => a.personId)));
+  await page.getByRole('button', { name: 'Show history' }).click();
+  await page.getByRole('button', { name: 'Expand VLEC', exact: true }).click();
+  const posting = page.locator('.project-assignment-track .assignment-bar').filter({ hasText: 'Zhang San' });
+  for (const zoom of ['Overview', 'Detail', 'Standard']) {
+    await page.locator('.zoom-control').getByRole('button', { name: zoom, exact: true }).click();
+    const bar = await posting.boundingBox();
+    const name = await posting.locator('.assignment-label').boundingBox();
+    const period = await posting.locator('.assignment-dates').boundingBox();
+    check(`Schedule ${zoom} keeps names and dates above thin bars`, bar.height <= 10 && name.width > 0 && name.y + name.height <= bar.y && period.y + period.height <= bar.y);
+  }
+  await page.locator('.project-assignment-area').first().screenshot({ path: `${shots}/schedule-assignments.png` });
+  await posting.scrollIntoViewIfNeeded();
+  const position = await posting.boundingBox();
+  const x = position.x + position.width / 2;
+  const y = position.y + position.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 23, y);
+  check('caption updates during a 20-day drag', (await posting.locator('.assignment-dates').innerText()).includes('2027/01/25'));
+  await page.mouse.move(x, y);
+  await page.mouse.up();
+  await posting.getByRole('button', { name: /Edit Zhang San/ }).click();
+  await page.locator('.assignment-editor').getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'People timeline' }).click();
   await page.getByText('Zhang San').first().waitFor();
   await page.screenshot({ path: `${shots}/board-people-timeline.png` });
@@ -406,9 +429,10 @@ const until = async (fn, timeout = 12000) => {
   await page.getByRole('link', { name: 'Contracts' }).click();
   await page.getByText('Select Contract Template').waitFor();
   await page.locator('input[type=file][accept=".docx"]').setInputFiles(templatePath);
-  await page.getByRole('button', { name: 'Save this template for everyone' }).click();
-  await page.getByText('Template contract-local.docx saved for everyone.').waitFor();
-  check('template stored on the server', JSON.parse((await api(tokens.member, '/api/contract-templates')).text).templates.length === 1);
+  await page.getByRole('button', { name: 'Save this template for administrators' }).click();
+  await page.getByText('Template contract-local.docx saved for administrators.').waitFor();
+  check('template stored on the server', JSON.parse((await api(tokens.admin, '/api/contract-templates')).text).templates.length === 1);
+  check('members cannot list stored contract templates', (await api(tokens.member, '/api/contract-templates')).status === 403);
   await page.getByLabel('Stored contract template').selectOption({ label: 'contract-local.docx' });
   await page.getByLabel('Contract employee').selectOption('E1');
   await page.getByLabel('Start Date').fill('2026-01-01');
@@ -490,6 +514,13 @@ const until = async (fn, timeout = 12000) => {
   await page.getByText('salary records changed').first().waitFor();
   const text = await page.locator('.activity-page').innerText();
   check('admin activity lists salary changes without the amount', text.includes('salary records changed (1 → 2: 1 added') && !text.includes('111222'));
+  await page.goto(base + '/directory/E1');
+  await page.getByRole('button', { name: 'Salary', exact: true }).click();
+  await page.getByText('USD 98,765').first().waitFor();
+  await context.setExtraHTTPHeaders({ 'x-auth-token': tokens.member });
+  await page.evaluate(() => globalThis.dispatchEvent(new Event('focus')));
+  await page.getByText(/Your sign-in changed/).waitFor();
+  check('an account switch clears the old salary drawer', (await page.getByText('USD 98,765').count()) === 0);
   await context.close();
 }
 

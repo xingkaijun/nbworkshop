@@ -367,7 +367,7 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
   });
 
   app.get('/api/contract-templates', (c) => {
-    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    if (!can(c.get('user').role, 'template.read')) throw new HttpProblem(403, 'admin_required');
     return c.json({ templates: listFiles(db, 'template') });
   });
 
@@ -380,7 +380,7 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
   });
 
   app.get('/api/contract-templates/:id', (c) => {
-    if (!can(c.get('user').role, 'employee.read')) throw new HttpProblem(403, 'read_only');
+    if (!can(c.get('user').role, 'template.read')) throw new HttpProblem(403, 'admin_required');
     const { file, data } = readFile(db, 'template', c.req.param('id'));
     return download(file.name, file.contentType, data);
   });

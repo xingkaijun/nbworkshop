@@ -11,7 +11,8 @@ export type Action =
   | 'evaluation.write'
   | 'employee.delete'
   | 'payroll.read'
-  /** Upload and delete the shared contract templates. */
+  /** Word templates may contain fixed salary figures as well as placeholders. */
+  | 'template.read'
   | 'template.write'
   | 'board.read'
   | 'board.write'
@@ -19,7 +20,7 @@ export type Action =
   | 'audit.read';
 
 const MEMBER: ReadonlySet<Action> = new Set<Action>(['employee.read', 'employee.write', 'board.read', 'board.write', 'particulars.write', 'audit.read']);
-const ADMIN: ReadonlySet<Action> = new Set<Action>([...MEMBER, 'salary.read', 'salary.write', 'evaluation.read', 'evaluation.write', 'employee.delete', 'payroll.read', 'template.write']);
+const ADMIN: ReadonlySet<Action> = new Set<Action>([...MEMBER, 'salary.read', 'salary.write', 'evaluation.read', 'evaluation.write', 'employee.delete', 'payroll.read', 'template.read', 'template.write']);
 
 /** Two levels: admin also sees and edits salary and evaluations; member edits everything else. */
 export const can = (role: AppRole, action: Action): boolean => (role === 'admin' ? ADMIN : MEMBER).has(action);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AppData, Assignment, Person, Project, Ship } from '../types'
+import { pixelsPerDay } from '../utils/date'
+import { scheduleBarLayout, schedulePeriod } from '../utils/layout'
 import {
   filterActiveConflicts,
   findAssignmentConflicts,
@@ -176,5 +178,28 @@ describe('conflict detection', () => {
     expect(packed.find((item) => item.assignment.id === 'a')?.lane).toBe(0)
     expect(packed.find((item) => item.assignment.id === 'b')?.lane).toBe(1)
     expect(packed.find((item) => item.assignment.id === 'c')?.lane).toBe(0)
+  })
+
+  it('keeps cross-year periods unambiguous on narrow tracks', () => {
+    const period = { startDate: '2026-12-31', endDate: '2027-01-02' }
+    expect(schedulePeriod(period, 248)).toBe('2026/12/31 — 2027/01/02')
+    expect(schedulePeriod(period, 190)).toBe('26/12/31 — 27/01/02')
+    expect(schedulePeriod(period, 115)).toBe('3d')
+  })
+
+  it.each(Object.values(pixelsPerDay))('reserves space for outside labels at %s px/day', (pxPerDay) => {
+    const range = { start: '2026-01-01', end: '2027-12-31', totalDays: 730 }
+    const periods = [
+      assignment('a', 'person-1', range.start, range.start),
+      assignment('b', 'person-2', '2026-01-02', '2026-01-03'),
+      assignment('c', 'person-3', range.end, range.end),
+    ]
+    expect(packAssignmentLanes(periods, { range, pxPerDay }).map((p) => p.lane)).toEqual([0, 1, 0])
+    expect(packAssignmentLanes(periods).map((p) => p.lane)).toEqual([0, 0, 0])
+    const first = scheduleBarLayout(periods[0], range, pxPerDay)
+    const last = scheduleBarLayout(periods[2], range, pxPerDay)
+    expect(first.captionLeft).toBe(0)
+    expect(first.width).toBe(3)
+    expect(last.captionLeft + last.captionWidth).toBeCloseTo(range.totalDays * pxPerDay)
   })
 })

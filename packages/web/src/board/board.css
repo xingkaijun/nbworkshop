@@ -452,25 +452,20 @@
 .nbw .project-assignment-title small { font-size: 9px; color: var(--muted); white-space: nowrap; }
 .nbw .project-assignment-label select { margin-left: auto; max-width: 150px; padding: 3px 5px; border: 1px solid #c2ced5; background: white; font-size: 10px; color: #2b4353; }
 .nbw .project-assignment-timeline { background: #f4f8fa; }
-.nbw .project-assignment-track { position: absolute; inset: 0; z-index: 2; cursor: crosshair; }
+.nbw .project-assignment-track { position: absolute; inset: 0; cursor: crosshair; }
+/* Leave the reference line draggable in the gaps, behind the labels and bars. */
+.nbw .project-assignment-timeline .today-keel-line { z-index: 4; background-clip: padding-box; }
 .nbw .assignment-draft-preview {
   position: absolute;
+  top: 23px;
   z-index: 9;
-  height: 24px;
-  min-width: 6px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 7px;
-  overflow: hidden;
+  height: 8px;
+  border-radius: 4px;
   background: color-mix(in srgb, var(--project-color) 32%, white);
-  border: 1px dashed color-mix(in srgb, var(--project-color) 80%, #08202d);
-  color: #1d3444;
-  font-size: 10px;
+  outline: 1px dashed color-mix(in srgb, var(--project-color) 80%, #08202d);
   pointer-events: none;
-  white-space: nowrap;
 }
-.nbw .assignment-draft-preview small { color: #4b6373; font: 9px/1 "Consolas", monospace; }
+.nbw .assignment-draft-preview .assignment-caption { background: #fff; }
 
 .nbw .person-assignment-row { height: 40px; border-top: 1px dashed #e1e7ea; }.nbw .assignment-label-cell { height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 9px 4px 30px; background: #f8fafb; }
 .nbw .person-avatar { width: 25px; height: 25px; flex: none; display: grid; place-items: center; background: #dfe8ed; color: #365569; font-weight: 700; font-size: 11px; border-radius: 50%; }
@@ -515,7 +510,6 @@
 .nbw .assignment-handle { position: absolute; top: -1px; bottom: -1px; width: 7px; z-index: 3; cursor: ew-resize; background: rgba(255,255,255,.45); border: 1px solid rgba(9,29,41,.4); }
 .nbw .assignment-handle.is-start { left: -1px; }
 .nbw .assignment-handle.is-end { right: -1px; }
-.nbw .assignment-grip { display: flex; color: rgba(5,24,35,.56); flex: none; }
 .nbw .assignment-label {
   position: relative;
   z-index: 2;
@@ -532,8 +526,41 @@
 .nbw .assignment-dates { position: relative; z-index: 2; color: rgba(7,24,34,.78); font: 8px/1 "Consolas", monospace; white-space: nowrap; }
 .nbw .assignment-edit-button { position: absolute; right: 7px; z-index: 4; width: 16px; height: 18px; display: grid; place-items: center; border: 0; background: rgba(255,255,255,.76); color: #183447; cursor: pointer; }
 .nbw .assignment-bar.is-compact { height: 22px; padding-right: 19px; }
-.nbw .assignment-bar.is-compact .assignment-dates, .nbw .assignment-bar.is-compact .assignment-grip { display: none; }
 .nbw .assignment-bar.is-compact .assignment-label { max-width: 150px; }
+
+/* Schedule leaves the date scale intact, even for a single day. */
+.nbw .project-assignment-track .assignment-bar {
+  height: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: color-mix(in srgb, var(--project-color) 88%, #102331);
+}
+.nbw .project-assignment-track .assignment-bar::before { content: ""; position: absolute; inset: -4px 0; }
+.nbw .project-assignment-track .assignment-bar:active { z-index: 10; }
+.nbw .project-assignment-track .assignment-bar.is-conflicted::after { border-radius: inherit; }
+.nbw .project-assignment-track .assignment-handle { width: 8px; top: -3px; bottom: -3px; border: 0; background: transparent; }
+.nbw .project-assignment-track .assignment-handle.is-start { left: -6px; }
+.nbw .project-assignment-track .assignment-handle.is-end { right: -6px; }
+.nbw .project-assignment-track .assignment-bar:hover .assignment-handle { background: #fff; border: 1px solid #324c5c; border-radius: 4px; }
+.nbw .assignment-caption {
+  position: absolute;
+  top: -20px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.nbw .assignment-bar .assignment-caption > * { pointer-events: auto; background: #f4f8fa; border-radius: 3px; }
+.nbw .assignment-caption .assignment-label { padding: 0 2px; font-size: 11px; }
+.nbw .assignment-caption .assignment-dates { padding: 2px 0; color: #385062; font-size: 9.5px; }
+.nbw .assignment-caption .assignment-edit-button { position: static; flex: none; padding: 0; height: 16px; border-radius: 4px; background: transparent; color: #526c7c; }
+.nbw .assignment-caption .assignment-edit-button:hover { background: #dce7ed; color: #102331; }
+.nbw .project-assignment-timeline:has(.assignment-bar:hover, .assignment-draft-preview) .grid-hover-chip { display: none; }
 
 .nbw .draft-assignment-row { height: 38px; border-top: 1px dashed #dce5e9; }
 .nbw .draft-label-cell { height: 38px; display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 31px; background: #f7fafb; color: #7c8e98; }

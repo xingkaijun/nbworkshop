@@ -1,4 +1,4 @@
-import type { AppRole } from '@nbw/shared';
+import { can, type AppRole } from '@nbw/shared';
 import type { Db } from './db';
 
 export type Principal = { id: string; sid: string; name: string; role: AppRole };
@@ -62,10 +62,17 @@ export interface AuditEntryWithDetails extends AuditRow {
   details: AuditDetails | null;
 }
 
-export function listAudit(db: Db, role: AppRole, opts: { limit: number; before?: number; entity?: string; entityId?: string }): AuditRow[] {
+// Also hide filenames recorded before contract templates became admin-only.
+function auditFilters(role: AppRole): string[] {
   const where: string[] = [];
-  const args: Array<string | number> = [];
   if (role !== 'admin') where.push('admin_only = 0');
+  if (!can(role, 'template.read')) where.push("entity <> 'template'");
+  return where;
+}
+
+export function listAudit(db: Db, role: AppRole, opts: { limit: number; before?: number; entity?: string; entityId?: string }): AuditRow[] {
+  const where = auditFilters(role);
+  const args: Array<string | number> = [];
   if (opts.before !== undefined) {
     where.push('id < ?');
     args.push(opts.before);
@@ -100,9 +107,10 @@ const toRow = (r: Record<string, string | number>): AuditRow => ({
 
 /** One entry with its details, or undefined when it does not exist or the role may not see it. */
 export function getAuditEntry(db: Db, role: AppRole, id: number): AuditEntryWithDetails | undefined {
+  const where = ['id = ?', ...auditFilters(role)];
   const r = db
-    .prepare(`SELECT id, at, user_id, user_name, role, action, entity, entity_id, summary, details != '' AS has_details, details, admin_only FROM audit_log WHERE id = ?`)
+    .prepare(`SELECT id, at, user_id, user_name, role, action, entity, entity_id, summary, details != '' AS has_details, details FROM audit_log WHERE ${where.join(' AND ')}`)
     .get(id) as Record<string, string | number> | undefined;
-  if (!r || (role !== 'admin' && Number(r.admin_only) === 1)) return undefined;
+  if (!r) return undefined;
   return { ...toRow(r), details: r.details ? (JSON.parse(String(r.details)) as AuditDetails) : null };
 }

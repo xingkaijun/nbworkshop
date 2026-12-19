@@ -1,5 +1,6 @@
-import type { AppData, Assignment, AssignmentConflict, ISODate, Person, Project } from '../types'
-import { getProjectWindow, maxIso, minIso, todayIso, type ProjectWindow } from './date'
+import type { AppData, Assignment, AssignmentConflict, ISODate, Person, Project, TimelineRange } from '../types'
+import { getProjectWindow, isoToDay, maxIso, minIso, todayIso, type ProjectWindow } from './date'
+import { scheduleBarLayout } from './layout'
 
 /**
  * Checks whether two inclusive date intervals conflict.
@@ -199,15 +200,23 @@ export interface PackedAssignment {
   lane: number
 }
 
-export const packAssignmentLanes = (assignments: Assignment[]): PackedAssignment[] => {
+export const packAssignmentLanes = (assignments: Assignment[], schedule?: { range: TimelineRange; pxPerDay: number }): PackedAssignment[] => {
   const sorted = [...assignments].sort((a, b) =>
     a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate),
   )
-  const laneEnds: ISODate[] = []
+  const laneEnds: number[] = []
   return sorted.map((assignment) => {
-    let lane = laneEnds.findIndex((endDate) => endDate < assignment.startDate)
+    // The people timeline uses dates alone. Schedule also needs room for the outside caption.
+    let start = isoToDay(assignment.startDate)
+    let end = isoToDay(assignment.endDate) + 1
+    if (schedule) {
+      const { left, width, captionLeft, captionWidth } = scheduleBarLayout(assignment, schedule.range, schedule.pxPerDay)
+      start = Math.min(left, captionLeft)
+      end = Math.max(left + width, captionLeft + captionWidth) + 6
+    }
+    let lane = laneEnds.findIndex((previousEnd) => previousEnd <= start)
     if (lane === -1) lane = laneEnds.length
-    laneEnds[lane] = assignment.endDate
+    laneEnds[lane] = end
     return { assignment, lane }
   })
 }

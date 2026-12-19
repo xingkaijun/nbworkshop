@@ -89,11 +89,15 @@ describe('two permission levels', () => {
     const newRecords = [...detail.records.salary, { id: 's2', effectiveDate: '2026-01-01', amount: 111222, currency: 'USD', changeReason: 'raise' }];
     const r = await h.call(admin, '/api/employees/E1/records/salary', { method: 'PUT', body: { version: detail.employee.version, records: newRecords } });
     expect(r.status).toBe(200);
-    const adminAudit = (await h.call(admin, '/api/audit')).text;
+    const adminAudit = await h.call(admin, '/api/audit');
     const memberAudit = (await h.call(member, '/api/audit')).text;
-    expect(adminAudit).toContain('salary records changed (1 → 2: 1 added, 0 removed, 0 edited)');
-    expect(adminAudit).not.toContain('111222');
+    expect(adminAudit.text).toContain('salary records changed (1 → 2: 1 added, 0 removed, 0 edited)');
+    expect(adminAudit.text).not.toContain('111222');
     expect(memberAudit).not.toContain('salary');
+    const change = adminAudit.body.entries[0];
+    expect(change.action).toBe('employee.salary');
+    expect((await h.call(member, `/api/audit/${change.id}`)).status).toBe(404);
+    expect((await h.call(admin, `/api/audit/${change.id}`)).body.entry.details).toBeNull();
   });
 });
 

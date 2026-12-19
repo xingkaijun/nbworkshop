@@ -1,7 +1,8 @@
-import { GripVertical, Pencil } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Assignment, Person, Project, TimelineRange } from '../types'
-import { addDays, clampIso, dateToX, diffDays, formatDate, inclusiveDays, widthForDates } from '../utils/date'
+import { addDays, clampIso, diffDays, formatDate, inclusiveDays } from '../utils/date'
+import { scheduleBarLayout, schedulePeriod } from '../utils/layout'
 
 type DragMode = 'move' | 'resize-start' | 'resize-end'
 
@@ -105,8 +106,7 @@ export const AssignmentBar = ({
     setPreview({ startDate: assignment.startDate, endDate: assignment.endDate })
   }
 
-  const left = dateToX(preview.startDate, range, pxPerDay)
-  const width = widthForDates(preview.startDate, preview.endDate, pxPerDay)
+  const { left, width, captionLeft, captionWidth } = scheduleBarLayout(preview, range, pxPerDay)
   const label = compact ? `${project.name}` : `${person.name} · ${project.name}`
   const outOfWindow = projectWindow
     ? preview.startDate < projectWindow.startDate || preview.endDate > projectWindow.endDate
@@ -118,9 +118,25 @@ export const AssignmentBar = ({
   const style = {
     left,
     width,
-    top,
+    top: compact ? top : top + 19,
     '--project-color': project.color,
   } as CSSProperties & { '--project-color': string }
+
+  const editButton = (
+    <button
+      className="assignment-edit-button"
+      type="button"
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation()
+        onEdit(assignment)
+      }}
+      aria-label={`Edit ${person.name}'s assignment`}
+      title="Edit details"
+    >
+      <Pencil size={12} />
+    </button>
+  )
 
   return (
     <div
@@ -142,22 +158,18 @@ export const AssignmentBar = ({
         onPointerDown={(event) => beginDrag(event, 'resize-start')}
         title="Drag to change on-site date"
       />
-      <span className="assignment-grip" aria-hidden="true"><GripVertical size={12} /></span>
-      <span className="assignment-label">{label}</span>
-      <span className="assignment-dates">{formatDate(preview.startDate)}—{formatDate(preview.endDate)}</span>
-      <button
-        className="assignment-edit-button"
-        type="button"
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation()
-          onEdit(assignment)
-        }}
-        aria-label={`Edit ${person.name}'s assignment`}
-        title="Edit details"
-      >
-        <Pencil size={12} />
-      </button>
+      {compact ? (
+        <>
+          <span className="assignment-label">{project.name}</span>
+          {editButton}
+        </>
+      ) : (
+        <span className="assignment-caption" style={{ left: captionLeft - left, width: captionWidth }}>
+          <span className="assignment-label">{person.name}</span>
+          <span className="assignment-dates">{schedulePeriod(preview, captionWidth)}</span>
+          {editButton}
+        </span>
+      )}
       <span
         className="assignment-handle is-end"
         onPointerDown={(event) => beginDrag(event, 'resize-end')}

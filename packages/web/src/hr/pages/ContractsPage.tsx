@@ -3,7 +3,7 @@ import { HrPage } from '../components/HrPage'
 import { useHr } from '../hr-data'
 import { EmployeeStatus } from '../types'
 
-/** HR2's contract generator: fill a Word template ({placeholders}) for an active employee and download the .docx. Admin only (guarded by the route in App.tsx; the server refuses template changes to members). */
+/** HR2's contract generator: fill a Word template ({placeholders}) for an active employee and download the .docx. Admin only (guarded by the route in App.tsx; the server refuses template access to members). */
 export default function ContractsPage() {
   const hr = useHr()
   return (
