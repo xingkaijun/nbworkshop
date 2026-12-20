@@ -250,3 +250,45 @@ export function readShipMilestones(db: Db, hull: string): ShipMilestones[] {
         .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
     }));
 }
+
+export type ShipScheduleQuery = { hull: string } | { shipId: string };
+
+export interface ShipSchedule {
+  shipId: string;
+  hullNumber: string;
+  startDate: string;
+  dockInDate: string;
+  dockOutDate: string;
+  trialDate: string;
+  deliveryDate: string;
+  contractDeliveryDate: string;
+}
+
+const SCHEDULE_COLUMNS = 'id, hull_number, start_date, dock_in_date, dock_out_date, trial_date, delivery_date, contract_delivery_date';
+
+function rowToShipSchedule(row: Row): ShipSchedule {
+  return {
+    shipId: String(row.id ?? ''),
+    hullNumber: String(row.hull_number ?? ''),
+    startDate: String(row.start_date ?? ''),
+    dockInDate: String(row.dock_in_date ?? ''),
+    dockOutDate: String(row.dock_out_date ?? ''),
+    trialDate: String(row.trial_date ?? ''),
+    deliveryDate: String(row.delivery_date ?? ''),
+    contractDeliveryDate: String(row.contract_delivery_date ?? ''),
+  };
+}
+
+/**
+ * Schedules for one ship id or one normalized hull number. Only the columns needed by the service response are
+ * selected, and a hull that normalizes to nothing never turns into a fleet-wide query.
+ */
+export function readShipSchedules(db: Db, query: ShipScheduleQuery): ShipSchedule[] {
+  if ('shipId' in query) {
+    return (db.prepare(`SELECT ${SCHEDULE_COLUMNS} FROM ships WHERE id = ?`).all(query.shipId) as Row[]).map(rowToShipSchedule);
+  }
+  const wanted = normalizeHull(query.hull);
+  if (!wanted) return [];
+  const rows = db.prepare(`SELECT ${SCHEDULE_COLUMNS} FROM ships ORDER BY sort_order, id`).all() as Row[];
+  return rows.filter((row) => normalizeHull(String(row.hull_number ?? '')) === wanted).map(rowToShipSchedule);
+}

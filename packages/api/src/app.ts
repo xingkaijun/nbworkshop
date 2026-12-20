@@ -6,7 +6,7 @@ import { Hono, type Context } from 'hono';
 import { can, FLEET_PARTICULARS_ID, isAdminKind, isRecordKind, isValidMonth, MAX_EMPLOYEE_FILE_BYTES, MAX_TEMPLATE_BYTES, ValidationError, type EmployeeRow, type RecordKind } from '@nbw/shared';
 import { getAuditEntry, listAudit, type Principal } from './audit';
 import { createAuthenticator, createServiceAuthenticator, type Authenticator, type ServiceAuthenticator } from './auth';
-import { BoardConflictProblem, readBoard, readShipMilestones, writeBoard } from './board';
+import { BoardConflictProblem, readBoard, readShipMilestones, readShipSchedules, writeBoard } from './board';
 import { inside, type Config } from './config';
 import { openDb, type Db } from './db';
 import { disableDeletedAccount, provisionAccount, provisionExisting, retryDisableRequest, syncAccountStatus } from './employee-accounts';
@@ -155,7 +155,12 @@ const isServicePath = (path: string) => path.startsWith('/api/service/');
 /** The `hull` query of /api/service/ship-milestones. */
 export const HULL_QUERY = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$/;
 /** The scope a service token needs for each service path. */
-const SERVICE_SCOPES: Record<string, string> = { '/api/service/ship-milestones': 'ships:read' };
+const SERVICE_SCOPES: Record<string, string> = {
+  '/api/service/ship-milestones': 'ships:read',
+  '/api/service/work-calendar': 'calendar:read',
+  '/api/service/ship-schedules': 'ship-schedules:read',
+};
+const SHIP_SCHEDULE_HULL_MAX_LENGTH = 100;
 
 export function createApp(config: Config, deps: AppDeps = {}): App {
   const db = deps.db ?? openDb(config.dataDir);
@@ -207,6 +212,33 @@ export function createApp(config: Config, deps: AppDeps = {}): App {
     const hull = c.req.query('hull');
     if (hull === undefined || !HULL_QUERY.test(hull)) throw new HttpProblem(400, 'invalid_hull');
     return c.json({ ships: readShipMilestones(db, hull) });
+  });
+
+  app.get('/api/service/work-calendar', (c) => {
+    const calendar = readCalendar(db);
+    return c.json({
+      revision: calendar.revision,
+      holidays: calendar.holidays.map(({ id, name, startDate, endDate }) => ({ id, name, startDate, endDate })),
+      workingDays: calendar.workingDays.map(({ id, name, date }) => ({ id, name, date })),
+    });
+  });
+
+  app.get('/api/service/ship-schedules', (c) => {
+    const params = new URL(c.req.url).searchParams;
+    const hulls = params.getAll('hull');
+    const shipIds = params.getAll('shipId');
+    // Exactly one selector, once, and non-empty: this endpoint must never become a fleet-wide listing.
+    if (hulls.length > 1 || shipIds.length > 1 || (hulls.length === 1) === (shipIds.length === 1)) {
+      throw new HttpProblem(400, 'invalid_query');
+    }
+    if (hulls.length === 1) {
+      const hull = hulls[0];
+      if (!hull.trim() || hull.length > SHIP_SCHEDULE_HULL_MAX_LENGTH) throw new HttpProblem(400, 'invalid_hull');
+      return c.json({ ships: readShipSchedules(db, { hull }) });
+    }
+    const shipId = shipIds[0];
+    if (!shipId.trim()) throw new HttpProblem(400, 'invalid_query');
+    return c.json({ ships: readShipSchedules(db, { shipId }) });
   });
 
   app.use('*', async (c, next) => {
