@@ -182,11 +182,18 @@ Directory(卡片 + 员工抽屉)、Attendance(考勤表)、Yearly(年历)、Cont
    (例如 `set -a; . /etc/nbworkshop/nbworkshop.env; set +a`,不要把密钥写在命令行参数里)。没有时 CLI 只打印需要手动处理的用户名。
 3. `systemctl restart nbworkshop`(数据库迁移 `007_auth_provision_claim` 在启动时自动执行)。
 
-### 给 NBINS 的船期接口
+### 给 NBINS 和其他本机应用的只读服务接口
 
-NBINS 在本机调用 `http://127.0.0.1:8791/api/service/ship-milestones?hull=H2401`。**`hull` 必填**,必须符合
-`^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$`,否则 `400 invalid_hull`(不再支持不带 `hull` 取全部船)。匹配时不区分大小写,
-忽略空格和开头的 `H`/`H-`;项目被隐藏的船也能查到。返回:
+以下接口都只从本机 `127.0.0.1:8791` 提供,沿用同一 service middleware:只认 Auth 签发、`typ` 为 `svc+jwt`、
+audience 为 `nbworkshop` 的 `Authorization: Bearer <服务令牌>`;用户令牌(`X-Auth-Token` 或普通用户 Bearer)无效,
+只支持 GET(其他方法返回 `405`),响应都带 `Cache-Control: no-store`。公网站点的 nginx 对 `/api/service/` 一律返回
+404(见 `deploy/nginx/nbworkshop.example.conf`)。
+
+#### NBINS 船期里程碑(原接口,权限不变)
+
+NBINS 调用 `http://127.0.0.1:8791/api/service/ship-milestones?hull=H2401`,scope 仍为 `ships:read`。
+**`hull` 必填**,必须符合 `^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$`,否则 `400 invalid_hull`(不支持不带 `hull` 取全部船)。
+匹配时不区分大小写,忽略空格和开头的 `H`/`H-`;项目被隐藏的船也能查到。返回:
 
 ```json
 { "ships": [ { "hullNumber": "H2401", "milestones": [ { "key": "start", "label": "Start", "date": "2026-01-01" } ] } ] }
@@ -194,10 +201,52 @@ NBINS 在本机调用 `http://127.0.0.1:8791/api/service/ship-milestones?hull=H2
 
 每条船只有船号和开工、进坞、出坞、试航、交船日期(未填的日期不返回,按日期排序);不再返回 `projectId`、`projectName`(数据最小化)。
 
-- 只认 `Authorization: Bearer <服务令牌>`:Auth 签发、`typ` 为 `svc+jwt`、audience `nbworkshop`、scope 含 `ships:read`。
-  用户令牌(`X-Auth-Token`)在这里无效,服务令牌在其他路径也无效。只支持 GET。
-- **Auth 管理员**要给 NBINS 的服务客户端加 scope `ships:read`,并允许 audience `nbworkshop`。
-- 公网站点的 nginx 对 `/api/service/` 一律返回 404(见 `deploy/nginx/nbworkshop.example.conf`),这个接口只能在本机直接访问。
+#### 工作日历
+
+`GET http://127.0.0.1:8791/api/service/work-calendar`,scope 为 `calendar:read`。直接读取现有日历并返回:
+
+```json
+{
+  "revision": 3,
+  "holidays": [ { "id": "cn-2026-sf", "name": "Spring Festival", "startDate": "2026-02-15", "endDate": "2026-02-23" } ],
+  "workingDays": [ { "id": "wd-2026-sf", "name": "Make-up day", "date": "2026-02-14" } ]
+}
+```
+
+只包含日历修订号、节假日和调休工作日,不查询也不返回任何员工数据。日历更新后 `revision` 随之递增。
+
+#### 船期
+
+`GET http://127.0.0.1:8791/api/service/ship-schedules`,scope 为 `ship-schedules:read`。查询必须且只能提供一个非空选择器:
+
+- `?hull=<船号>`:最长 100 字符,可含真实船号中的大小写、空格和前导 `H`/`H-`;服务端用 `normalizeHull` 规范化后匹配。
+  规范化后为空的 `H`/`H-` 返回空数组,不会退化成全船列表。重复船号会全部返回。
+- `?shipId=<id>`:按船 ID 精确查询,不裁剪空格、不忽略大小写,不做规范化。
+
+缺少选择器、同时提供 `hull` 与 `shipId`、同一选择器重复出现或值为空白时返回 `400 invalid_query`;
+`hull` 为空白或超过 100 字符时返回 `400 invalid_hull`。未匹配返回 `{ "ships": [] }`。正常响应只有以下字段:
+
+```json
+{
+  "ships": [
+    {
+      "shipId": "s1",
+      "hullNumber": "H2401",
+      "startDate": "2026-01-01",
+      "dockInDate": "2026-02-01",
+      "dockOutDate": "2026-03-01",
+      "trialDate": "",
+      "deliveryDate": "2026-05-01",
+      "contractDeliveryDate": ""
+    }
+  ]
+}
+```
+
+日期均为 `YYYY-MM-DD`;未填写的 `trialDate`、`contractDeliveryDate` 明确返回空字符串。不返回项目、人员、排班、排序号或其他额外数据。
+
+**Auth 管理员**按客户端实际需要授予 `ships:read`、`calendar:read` 或 `ship-schedules:read`,并允许 audience `nbworkshop`;
+原 NBINS 客户端仍只需 `ships:read`,不要用新 scope 替换它。部署新构建后重启 `nbworkshop` 即可,本次接口不需要数据库迁移或新增环境变量。
 
 ## 8. 自动部署(GitHub Actions)
 
